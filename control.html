@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>S1 コントローラー</title>
+<style>
+:root{--bg:#14181b;--panel:#1e2428;--line:#38434a;--ink:#edf1f2;--sub:#a3b0b6;--key:#ffb547;--keyink:#241700;--ok:#6fd39a;--bad:#ff8f80;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP",sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+[hidden]{display:none!important}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;display:flex;gap:10px;align-items:center}
+header b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dot{width:12px;height:12px;border-radius:50%;background:#66747b;flex:none}
+#dot.on{background:var(--ok)}#dot.busy{background:var(--key)}
+main{max-width:640px;margin:0 auto;padding:16px}
+h2{font-size:1.1rem;margin:22px 0 8px}h2:first-child{margin-top:0}
+p{margin:6px 0 10px}.sub{color:var(--sub);font-size:.88rem}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:9px 14px}
+button{font-weight:600;touch-action:manipulation}
+button:disabled{opacity:.4}
+button.key{background:var(--key);border-color:var(--key);color:var(--keyink)}
+button.stop{background:#8f2a20;border-color:#8f2a20;color:#fff}
+:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+select,input[type=text],input[type=number],textarea{width:100%;display:block;font-size:16px}
+.hex,textarea{font-family:var(--mono)}
+label{display:block;margin:12px 0 4px;font-size:.92rem;font-weight:600}
+label.check{display:flex;gap:10px;align-items:center;min-height:48px}
+label.check input{width:24px;height:24px;flex:none;accent-color:var(--key)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.row>*{flex:1 1 130px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+nav{position:fixed;inset:auto 0 0 0;z-index:5;background:var(--panel);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;background:none;min-height:60px;color:var(--sub);padding:4px}
+nav button[aria-selected=true]{color:var(--key);box-shadow:inset 0 3px var(--key)}
+#log{font:12px/1.55 var(--mono);background:#0c0f11;border:1px solid var(--line);border-radius:10px;height:34vh;min-height:200px;overflow:auto;padding:10px;margin:0;white-space:pre-wrap;word-break:break-all}
+#guide{border:2px solid var(--key);border-radius:12px;padding:14px;text-align:center;margin:10px 0}
+#guide strong{display:block;font-size:1.35rem}
+.tw{overflow-x:auto;margin:8px 0}
+table{border-collapse:collapse;font:12px/1.5 var(--mono);white-space:nowrap}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left}
+td.hit{background:#4d3812;color:#ffd595}
+#pad{position:relative;width:min(76vw,300px);aspect-ratio:1;margin:12px auto;border-radius:50%;border:2px solid var(--line);background:radial-gradient(circle,#2a3338,#1a2024);touch-action:none;user-select:none;-webkit-user-select:none}
+#pad.off{opacity:.4}
+#pad::before,#pad::after{content:"";position:absolute;background:var(--line)}
+#pad::before{left:50%;top:8%;bottom:8%;width:1px}#pad::after{top:50%;left:8%;right:8%;height:1px}
+#knob{position:absolute;left:50%;top:50%;width:32%;aspect-ratio:1;border-radius:50%;background:var(--key);transform:translate(-50%,-50%);z-index:1}
+#read{text-align:center;font-family:var(--mono)}
+.cmd{display:flex;gap:8px;margin:8px 0}.cmd>:first-child{flex:1;text-align:left;min-width:0}
+.cmd small{display:block;font:11px var(--mono);color:var(--sub);overflow:hidden;text-overflow:ellipsis}
+.msg{color:var(--key)}.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<header><span id="dot"></span><b id="state" aria-live="polite">未接続</b><button id="stop" class="stop" hidden>停止</button></header>
+<main>
+
+<section data-tab="link">
+  <h2>ジンバルにつなぐ</h2>
+  <p>S1の電源を入れて「つなぐ」を押し、一覧から選びます。</p>
+  <div class="row"><button id="connect" class="key">つなぐ</button><button id="again" disabled>つなぎ直す</button><button id="cut" disabled>切断</button></div>
+  <p id="linkMsg" class="msg"></p>
+  <details><summary>一覧に出ないとき</summary>
+    <p class="sub">iPhoneの「設定 → Bluetooth」でS1が接続中なら、いったん切断します。純正アプリも終了してください。</p>
+    <label for="extra">追加で探す窓口のUUID（カンマ区切り）</label>
+    <input id="extra" class="hex" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </details>
+  <label for="demo" class="check"><input id="demo" type="checkbox">練習モード（実機なし。架空の通信です）</label>
+  <h2>見つかった窓口</h2>
+  <div id="gatt" class="sub">まだつないでいません。</div>
+</section>
+
+<section data-tab="rec" hidden>
+  <h2>ボタンの信号を記録</h2>
+  <p>画面の指示どおりにS1を操作すると、どの操作でどの値が変わるかを比べられます。</p>
+  <div id="guide" hidden><strong id="gName"></strong><span id="gLeft"></span></div>
+  <div class="row"><button id="guideBtn" class="key" disabled>順番に記録する</button><button id="analyze">解析する</button></div>
+  <div id="result"></div>
+  <h2>通信の記録</h2>
+  <pre id="log"></pre>
+  <div class="row"><button id="copy">記録をコピー</button><button id="share">共有</button><button id="clear">消す</button></div>
+  <textarea id="manual" hidden rows="5" readonly aria-label="コピー用の記録"></textarea>
+  <p id="recMsg" class="msg" aria-live="polite"></p>
+</section>
+
+<section data-tab="send" hidden>
+  <h2>命令を送る</h2>
+  <label class="check" for="arm"><input id="arm" type="checkbox" disabled>送信を許可する（切断すると解除）</label>
+  <p class="sub">意味の分からない命令は、設定やファームウェアを壊すおそれがあります。APKか通信記録で確かめた命令だけ送ってください。</p>
+  <label for="target">送り先</label><select id="target"></select>
+  <label for="hex">命令</label>
+  <input id="hex" class="hex" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="16進数。例の形: 01 02 {sum}">
+  <p id="prev" class="sub"></p>
+  <div class="row"><button id="send" class="key" disabled>送信</button></div>
+  <label for="cname">名前を付けて保存</label>
+  <div class="row"><input id="cname" type="text" placeholder="例: 中央に戻す"><button id="save">保存</button></div>
+  <p id="sendMsg" class="msg" aria-live="polite"></p>
+  <details><summary>差し込み記号</summary><p class="sub"><code>{pan:i16le}</code> <code>{tilt:i16le}</code> はスティックの値。型は i8 / u8 / i16le / i16be。<code>{seq}</code> は連番。<br><code>{sum}</code> <code>{xor}</code> <code>{crc8}</code> <code>{modbus}</code> <code>{ccitt}</code> は、それより前のバイトの検算値。<code>{xor:2}</code> は先頭2バイトを除いて計算。CRC16は下位が先、<code>{ccitt:0:be}</code> で上位が先。</p></details>
+</section>
+
+<section data-tab="drive" hidden>
+  <h2>操作</h2>
+  <p id="driveMsg" class="msg"></p>
+  <div id="pad" class="off" role="application" aria-label="パンとチルトのスティック"><div id="knob"></div></div>
+  <div id="read">パン 0　チルト 0</div>
+  <h2>保存した命令</h2>
+  <div id="cmds"></div>
+  <details id="stickSet"><summary>スティックの設定</summary>
+    <label for="tpl">速度命令の形</label><input id="tpl" class="hex" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="{pan:…} と {tilt:…} を含める">
+    <p id="tplPrev" class="sub"></p>
+    <div class="two"><div><label for="max">最大値</label><input id="max" type="number" min="1" max="32767"></div><div><label for="hz">毎秒の送信回数</label><input id="hz" type="number" min="1" max="20"></div></div>
+    <label class="check" for="invP"><input id="invP" type="checkbox">パンを逆にする</label>
+    <label class="check" for="invT"><input id="invT" type="checkbox">チルトを逆にする</label>
+  </details>
+  <div class="row"><button id="exp">設定を書き出す</button><button id="imp">設定を読み込む</button></div>
+  <textarea id="cfg" hidden rows="6" aria-label="設定のJSON"></textarea>
+</section>
+</main>
+<nav role="tablist"><button role="tab" data-go="link">接続</button><button role="tab" data-go="rec">記録</button><button role="tab" data-go="send">送信</button><button role="tab" data-go="drive">操作</button></nav>
+
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const std=n=>"0000"+n.toString(16).padStart(4,"0")+"-0000-1000-8000-00805f9b34fb";
+const short=u=>{const m=/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/i.exec(u);return m?"0x"+m[1].toUpperCase():u;};
+const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e", NUS_RX="6e400002-b5a3-f393-e0a9-e50e24dcca9e", NUS_TX="6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+// ファームウェア更新用として知られる窓口。ここへの送信は常に止める。
+const OTA=["f000ffc0-0451-4000-b000-000000000000","00001530-1212-efde-1523-785feabcd123","00010203-0405-0607-0809-0a0b0c0d1912",std(0xfe59),std(0xfef5)];
+const SERVICES=[NUS].concat([0x1800,0x1801,0x180a,0x180f,0xffe0,0xffe5,0xfee7,0xfe95,0xfee0,0xff00,0xff10,0xffb0,0xffc0,0xffd0,0xae00,0xae30,0xfd00,0xfc00].map(std),Array.from({length:16},(_,i)=>std(0xfff0+i)),["49535343-fe7d-4ae5-8fa9-9fafd205e455"],OTA);
+const hx=b=>Array.from(b,x=>x.toString(16).toUpperCase().padStart(2,"0")).join(" ");
+const el=(t,p,...k)=>{const e=Object.assign(document.createElement(t),p||{});e.append(...k);return e;};
+
+/* ---- 保存 ---- */
+const KEY="s1-control-v1";
+let cfg={tpl:"",max:100,hz:10,invP:false,invT:false,cmds:[]};
+function cleanCfg(o){
+  const n=(v,lo,hi,d)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,Math.round(+v))):d;
+  return {tpl:String(o.tpl||""),max:n(o.max,1,32767,100),hz:n(o.hz,1,20,10),invP:!!o.invP,invT:!!o.invT,
+    cmds:(Array.isArray(o.cmds)?o.cmds:[]).filter(c=>c&&c.name&&c.hex).map(c=>({name:String(c.name).slice(0,40),hex:String(c.hex)}))};
+}
+try{const s=localStorage.getItem(KEY);if(s)cfg=cleanCfg(JSON.parse(s));}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(cfg));}catch(e){}};
+
+/* ---- 検算 ---- */
+const SUMS={
+  sum:b=>[b.reduce((a,x)=>a+x&255,0)],
+  xor:b=>[b.reduce((a,x)=>a^x,0)],
+  crc8:b=>{let c=0;for(const x of b){c^=x;for(let i=0;i<8;i++)c=c&128?(c<<1^7)&255:c<<1&255;}return[c];},
+  modbus:b=>{let c=0xffff;for(const x of b){c^=x;for(let i=0;i<8;i++)c=c&1?c>>>1^0xa001:c>>>1;}return[c&255,c>>8];},
+  ccitt:b=>{let c=0xffff;for(const x of b){c^=x<<8;for(let i=0;i<8;i++)c=c&0x8000?(c<<1^0x1021)&0xffff:c<<1&0xffff;}return[c&255,c>>8];}
+};
+let seq=0;
+function build(text,v,peek){
+  v=v||{pan:0,tilt:0};const out=[];const s=seq;
+  if(!text.trim())throw Error("命令が空です");
+  const re=/\{([^}]*)\}|(?:0x)?([0-9a-f]+)|[\s,;:-]+|(.)/gi;let m;
+  while((m=re.exec(text))){
+    if(m[3])throw Error("使えない文字があります: "+m[3]);
+    if(m[2]){if(m[2].length%2)throw Error("16進数は2桁ずつ書いてください: "+m[2]);for(let i=0;i<m[2].length;i+=2)out.push(parseInt(m[2].substr(i,2),16));}
+    else if(m[1]!==undefined){
+      const p=m[1].trim().toLowerCase().split(":"),k=p[0];
+      if(k==="pan"||k==="tilt"){
+        const t=p[1]||"i8",R={i8:[-128,127],u8:[0,255],i16le:[-32768,32767],i16be:[-32768,32767]}[t];
+        if(!R)throw Error("型が違います: "+t);
+        const n=Math.min(R[1],Math.max(R[0],Math.round(v[k]+(t==="u8"?128:0))))&(t[1]==="8"?255:65535);
+        if(t[1]==="8")out.push(n);else if(t==="i16le")out.push(n&255,n>>8);else out.push(n>>8,n&255);
+      }else if(k==="seq")out.push(s&255);
+      else if(SUMS[k]){const r=SUMS[k](out.slice(+p[1]||0));out.push(...(p[2]==="be"?r.reverse():r));}
+      else throw Error("知らない記号です: {"+m[1]+"}");
+    }
+  }
+  if(!out.length)throw Error("命令が空です");
+  if(!peek&&/\{seq/i.test(text))seq=s+1&255;
+  return new Uint8Array(out);
+}
+
+/* ---- 状態 ---- */
+let dev=null,chars=[],recs=[],label="",armed=false,busy=false,notifyOk=0;
+const online=()=>!!(dev&&dev.gatt.connected);
+const writable=()=>chars.filter(c=>c.w&&!c.ota);
+function status(t,c){$("state").textContent=t;$("dot").className=c||"";}
+function refresh(){
+  const on=online(),w=writable();
+  $("connect").disabled=busy;$("again").disabled=busy||!dev||on;$("cut").disabled=!on;
+  $("arm").disabled=!on||!w.length;$("arm").checked=armed;$("stop").hidden=!on||!armed||!cfg.tpl;
+  $("guideBtn").disabled=!on||!notifyOk;
+  let ok=true;
+  try{$("prev").className="sub";$("prev").textContent=hx(build($("hex").value,null,true));}catch(e){ok=false;const v=$("hex").value.trim();$("prev").textContent=v?e.message:"";$("prev").className="err";}
+  $("send").disabled=!(on&&armed&&ok&&w.length);
+  let t=false;
+  try{const b=build(cfg.tpl,null,true);t=/\{(pan|tilt)/i.test(cfg.tpl);$("tplPrev").textContent=t?"中立のとき: "+hx(b):"{pan:…} か {tilt:…} が必要です";}catch(e){$("tplPrev").textContent=cfg.tpl?e.message:"";}
+  driveReady=on&&armed&&t&&w.length>0;
+  $("pad").classList.toggle("off",!driveReady);
+  $("driveMsg").textContent=driveReady?"":!t?"速度命令がまだ分かっていないため、スティックは使えません。":!on?"先に「接続」でつないでください。":"「送信」で送信を許可してください。";
+  document.querySelectorAll(".run").forEach(b=>b.disabled=!(on&&armed&&w.length));
+}
+let driveReady=false;
+
+/* ---- 記録 ---- */
+const time=t=>{const d=new Date(t);return d.toTimeString().slice(0,8)+"."+String(d.getMilliseconds()).padStart(3,"0");};
+const line=r=>time(r.t)+" "+({rx:"受信",tx:"送信",info:"　　"})[r.d]+" "+(r.l?"["+r.l+"] ":"")+(r.u?short(r.u)+" ":"")+(r.b?hx(r.b):r.m);
+let pending=[],drawing=false;
+function add(r){
+  r.t=Date.now();recs.push(r);if(recs.length>8000)recs.splice(0,1000);
+  pending.push(line(r));if(drawing)return;drawing=true;
+  setTimeout(()=>{drawing=false;const L=$("log");const near=L.scrollHeight-L.scrollTop-L.clientHeight<60;
+    L.append(pending.join("\n")+"\n");pending=[];while(L.childNodes.length>300)L.firstChild.remove();if(near)L.scrollTop=L.scrollHeight;},150);
+}
+const info=m=>add({d:"info",m});
+
+/* ---- BLE（操作は必ず1つずつ） ---- */
+let chain=Promise.resolve();
+const q=f=>{const p=chain.then(f);chain=p.catch(()=>{});return p;};
+const limit=(p,ms,n)=>{let t;return Promise.race([p,new Promise((_,j)=>{t=setTimeout(()=>j(Error(n+"が時間切れです")),ms);})]).finally(()=>clearTimeout(t));};
+function onRx(ev){const v=ev.target.value;if(!v)return;add({d:"rx",u:ev.target.uuid,l:label,b:new Uint8Array(v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength))});}
+function onCut(){release(false);armed=false;notifyOk=0;chars=[];stopGuide();targets();info("切断されました");status("未接続");refresh();}
+async function choose(){
+  if($("demo").checked)return demoDevice();
+  if(!navigator.bluetooth)throw Error("このブラウザはBluetoothに対応していません。iPhoneではBluefyで開いてください");
+  const extra=$("extra").value.toLowerCase().split(/[\s,]+/).filter(Boolean).map(u=>/^(0x)?[0-9a-f]{4}$/.test(u)?std(parseInt(u.replace("0x",""),16)):u);
+  const bad=extra.find(u=>!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(u));if(bad)throw Error("UUIDの形が違います: "+bad);
+  return navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[...new Set(SERVICES.concat(extra))]});
+}
+async function link(pick){
+  if(busy)return;busy=true;$("linkMsg").textContent="";refresh();
+  try{
+    if(pick){const d=await choose();if(d!==dev){if(dev){dev.removeEventListener("gattserverdisconnected",onCut);if(dev.gatt.connected)dev.gatt.disconnect();}dev=d;armed=false;dev.addEventListener("gattserverdisconnected",onCut);}}
+    status("接続しています…","busy");
+    const srv=await limit(dev.gatt.connect(),20000,"接続");
+    info("接続: "+(dev.name||"名前なし"));
+    await scan(srv);
+    if(!online())throw Error("途中で切断されました");
+    status((dev.demo?"練習: ":"")+(dev.name||"名前なし"),"on");
+    $("linkMsg").textContent=writable().some(c=>c.uuid===NUS_RX)?"S1の窓口（Nordic UART）が見つかりました。次は「記録」へ。":chars.length?"つながりましたが、Nordic UARTは見つかりません。":"窓口が見つかりません。UUIDの追加が必要かもしれません。";
+  }catch(e){
+    const no=e.name==="NotFoundError"&&!online();
+    $("linkMsg").textContent=no?"機器が選ばれませんでした。":"つながりませんでした: "+(e.message||e);
+    status(online()?"接続中（確認未完了）":"未接続",online()?"on":"");
+  }finally{busy=false;refresh();}
+}
+async function scan(srv){
+  chars=[];notifyOk=0;$("gatt").replaceChildren();
+  let sv=[];try{sv=await q(()=>limit(srv.getPrimaryServices(),20000,"窓口の一覧"));}catch(e){info("一覧の取得に失敗: "+e.message);
+    for(const u of [NUS,std(0xfff0),std(0xffe0),std(0x180a)]){try{sv.push(await q(()=>limit(srv.getPrimaryService(u),6000,"窓口")));}catch(_){}}}
+  for(const s of sv){
+    const ota=OTA.includes(s.uuid),box=el("div",{},el("b",{textContent:short(s.uuid)+(s.uuid===NUS?"（Nordic UART）":ota?"（更新用・送信禁止）":"")}));$("gatt").append(box);
+    let cs=[];try{cs=await q(()=>limit(s.getCharacteristics(),10000,"部品の一覧"));}catch(e){info(short(s.uuid)+": "+e.message);}
+    for(const c of cs){
+      const p=c.properties,o={c,uuid:c.uuid,s:s.uuid,ota,w:!!(p.write||p.writeWithoutResponse)};chars.push(o);
+      let t=short(c.uuid)+" "+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>p[k]).join(", ");
+      if(p.read){try{const v=await q(()=>limit(c.readValue(),5000,"読み取り"));const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);const a=String.fromCharCode(...b);t+=" ＝ "+hx(b)+(/^[\x20-\x7e]+$/.test(a)?" “"+a+"”":"");}catch(e){t+="（読み取り不可）";}}
+      if((p.notify||p.indicate)&&!ota){try{c.addEventListener("characteristicvaluechanged",onRx);await q(()=>limit(c.startNotifications(),6000,"通知"));notifyOk++;}catch(e){t+="（通知を開始できません）";}}
+      box.append(el("div",{textContent:t,style:"word-break:break-all;padding-left:12px"}));info(short(s.uuid)+" / "+t);
+    }
+  }
+  if(!sv.length)$("gatt").textContent="なし";
+  targets();
+}
+function targets(){
+  const S=$("target"),w=writable();S.replaceChildren(...w.map(c=>el("option",{value:chars.indexOf(c),textContent:short(c.uuid)})));
+  const n=w.find(c=>c.uuid===NUS_RX);if(n)S.value=chars.indexOf(n);
+}
+async function rawWrite(o,b){
+  const c=o.c,p=c.properties;
+  add({d:"tx",u:o.uuid,b});
+  if(p.writeWithoutResponse&&c.writeValueWithoutResponse)return c.writeValueWithoutResponse(b);
+  if(p.write&&c.writeValueWithResponse)return c.writeValueWithResponse(b);
+  return c.writeValue(b);
+}
+function write(b,to){
+  const o=to||chars[+$("target").value];
+  if(!online()||!armed)return Promise.reject(Error("送信が許可されていません"));
+  if(!o||!o.w||o.ota)return Promise.reject(Error("送り先がありません"));
+  return q(()=>{if(!online()||!armed)throw Error("送信を中止しました");return limit(rawWrite(o,b),4000,"送信");});
+}
+async function run(text,msg){try{await write(build(text));msg.textContent="送信しました "+time(Date.now());}catch(e){msg.textContent="送れませんでした: "+e.message;}}
+
+/* ---- 記録の進行 ---- */
+const STEPS=["何もしない","スティックを上","スティックを下","スティックを左","スティックを右","中央を1回押す","ズームを＋側","ズームを－側","カメラボタンを1回","電源ボタンを1回"];
+let gT=0;
+function stopGuide(){clearInterval(gT);gT=0;label="";$("guide").hidden=true;$("guideBtn").textContent="順番に記録する";}
+function guide(){
+  if(gT){stopGuide();return;}
+  let i=0,n=0;const PREP=2,ACT=4;$("guide").hidden=false;$("guideBtn").textContent="中止";
+  const tick=()=>{
+    if(n===PREP+ACT){i++;n=0;}
+    if(i===STEPS.length){stopGuide();analyze();return;}
+    label=n>=PREP?STEPS[i]:"";$("gName").textContent=STEPS[i];
+    $("gLeft").textContent=(n<PREP?"準備 あと"+(PREP-n):"いま操作 あと"+(PREP+ACT-n))+"秒（"+(i+1)+" / "+STEPS.length+"）";n++;
+  };tick();gT=setInterval(tick,1000);
+}
+
+/* ---- 解析 ---- */
+function guess(ps){
+  const u=[...new Map(ps.map(b=>[hx(b),b])).values()];if(u.length<4)return"";
+  const hits=[];
+  for(const k in SUMS)for(let off=0;off<4;off++)for(const be of [false,true]){
+    const n=SUMS[k]([0]).length;if(be&&n===1)continue;
+    if(u.every(b=>{if(b.length<off+n+2)return false;let r=SUMS[k](Array.from(b.slice(off,-n)));if(be)r=r.reverse();return r.every((x,i)=>x===b[b.length-n+i]);}))hits.push("{"+k+(off||be?":"+off:"")+(be?":be":"")+"}");
+  }
+  return hits.length?"末尾の検算の候補: "+hits.join(" "):"末尾の検算は、対応する5種類では一致なし";
+}
+function analyze(){
+  const R=$("result");R.replaceChildren();const g=new Map();
+  for(const r of recs)if(r.d==="rx"){const k=r.u+"|"+r.b.length;if(!g.has(k))g.set(k,[]);g.get(k).push(r);}
+  if(!g.size){R.append(el("p",{className:"msg",textContent:"受信した信号がありません。S1がボタンの情報を通知しない機種設計か、純正アプリの初期化命令が必要な可能性があります。"}));return;}
+  for(const [k,rs] of g){
+    const [u,len]=k.split("|"),N=+len;
+    R.append(el("p",{},el("b",{textContent:short(u)+"　"+N+"バイト × "+rs.length+"件"}),el("br"),guess(rs.map(r=>r.b))));
+    const by=new Map();for(const r of rs)if(r.l){if(!by.has(r.l))by.set(r.l,[]);by.get(r.l).push(r.b);}
+    if(!by.size)continue;
+    const rng=(bs,i)=>{const v=bs.map(b=>b[i]);return[Math.min(...v),Math.max(...v)];};
+    const base=by.get(STEPS[0]);
+    const pos=[...Array(N).keys()].filter(i=>new Set(rs.map(r=>r.b[i])).size>1);
+    const h=x=>x.toString(16).toUpperCase().padStart(2,"0");
+    if(!pos.length){R.append(el("p",{className:"sub",textContent:"値はずっと同じです: "+hx(rs[0].b)}));continue;}
+    const tb=el("table",{},el("tr",{},el("th",{textContent:"操作"}),...pos.map(i=>el("th",{textContent:i+"番"}))));
+    for(const [n,bs] of by)tb.append(el("tr",{},el("th",{textContent:n}),...pos.map(i=>{const a=rng(bs,i),b=base&&rng(base,i);return el("td",{className:b&&(a[0]<b[0]||a[1]>b[1])?"hit":"",textContent:h(a[0])+(a[0]!==a[1]?"–"+h(a[1]):"")});})));
+    R.append(el("div",{className:"tw"},tb));
+  }
+  R.append(el("p",{className:"sub",textContent:"0番から数えます。色付きは「何もしない」の範囲から外れた値です。ボタンの受信値と、外から動かす命令は別物の場合があります。"}));
+}
+const report=()=>"S1 コントローラー 記録"+(dev&&dev.demo?"（練習モード・架空データ）":"")+"\n"+navigator.userAgent+"\n"+recs.map(line).join("\n");
+
+/* ---- スティック ---- */
+let st={x:0,y:0},held=null,loop=0,inflight=false;
+const val=()=>({pan:Math.round(st.x*cfg.max)*(cfg.invP?-1:1)||0,tilt:Math.round(st.y*cfg.max)*(cfg.invT?-1:1)||0});
+function draw(){$("knob").style.left=50+st.x*34+"%";$("knob").style.top=50-st.y*34+"%";const v=val();$("read").textContent="パン "+v.pan+"　チルト "+v.tilt;}
+function move(e){const r=$("pad").getBoundingClientRect(),R=r.width*.34;let x=(e.clientX-r.left-r.width/2)/R,y=-(e.clientY-r.top-r.height/2)/R;const d=Math.hypot(x,y);if(d>1){x/=d;y/=d;}if(d<.08)x=y=0;st={x,y};draw();}
+function pump(){if(inflight||held===null)return;inflight=true;
+  // 値は順番が来た時点で作る。離した後の古い速度を送らないため。
+  let p;try{p=write(build(cfg.tpl,val()));}catch(e){p=Promise.reject(e);}
+  p.catch(e=>{$("driveMsg").textContent="送れませんでした: "+e.message;if(held!==null)release(true);}).finally(()=>inflight=false);}
+function release(send){
+  const was=held!==null;held=null;clearInterval(loop);loop=0;st={x:0,y:0};draw();
+  if(send&&(was||send==="force")&&cfg.tpl&&online()&&armed)for(let i=0;i<3;i++){try{write(build(cfg.tpl,{pan:0,tilt:0})).catch(()=>{});}catch(e){}}
+}
+const pad=$("pad");
+pad.addEventListener("pointerdown",e=>{if(!driveReady||held!==null)return;e.preventDefault();held=e.pointerId;try{pad.setPointerCapture(held);}catch(_){}move(e);pump();loop=setInterval(pump,1000/cfg.hz);});
+pad.addEventListener("pointermove",e=>{if(e.pointerId===held)move(e);});
+["pointerup","pointercancel","lostpointercapture"].forEach(n=>pad.addEventListener(n,e=>{if(e.pointerId===held)release(true);}));
+document.addEventListener("visibilitychange",()=>{if(document.hidden){release(true);if(gT)stopGuide();}});
+window.addEventListener("pagehide",()=>release(true));
+$("stop").onclick=()=>release("force");
+
+/* ---- 命令一覧 ---- */
+function drawCmds(){
+  $("cmds").replaceChildren(...(cfg.cmds.length?cfg.cmds.map((c,i)=>{
+    const b=el("button",{className:"run"},c.name,el("small",{textContent:c.hex}));b.onclick=()=>run(c.hex,$("driveMsg"));
+    const x=el("button",{textContent:"削除"});x.setAttribute("aria-label",c.name+"を削除");
+    x.onclick=()=>{if(x.dataset.y){cfg.cmds.splice(i,1);persist();drawCmds();refresh();}else{x.dataset.y=1;x.textContent="本当に？";setTimeout(()=>{delete x.dataset.y;x.textContent="削除";},2500);}};
+    return el("div",{className:"cmd"},b,x);}):[el("p",{className:"sub",textContent:"まだありません。「送信」で名前を付けて保存すると、ここに並びます。"})]));
+}
+function fill(){for(const k of ["tpl","max","hz"])$(k).value=cfg[k];$("invP").checked=cfg.invP;$("invT").checked=cfg.invT;drawCmds();refresh();}
+
+/* ---- 練習用の架空の機器（実機の仕様ではない） ---- */
+function demoDevice(){
+  const d=new EventTarget();let t;
+  const mk=(uuid,p)=>Object.assign(new EventTarget(),{uuid,properties:p});
+  const tx=mk(NUS_TX,{notify:true}),rx=mk(NUS_RX,{write:true,writeWithoutResponse:true});let n=0;
+  tx.startNotifications=async()=>{clearInterval(t);t=setInterval(()=>{const i=STEPS.indexOf(label),b=[0xde,0x4d,n++&255,0,0,0];if(i===1)b[3]=80;if(i===2)b[3]=176;if(i===3)b[4]=176;if(i===4)b[4]=80;if(i>4)b[5]=1<<i-5;b.push(...SUMS.xor(b));tx.value=new DataView(new Uint8Array(b).buffer);tx.dispatchEvent(new Event("characteristicvaluechanged"));},100);return tx;};
+  rx.writeValueWithoutResponse=async()=>{};
+  const srv={getPrimaryServices:async()=>[{uuid:NUS,getCharacteristics:async()=>[rx,tx]}]};
+  d.name="架空のジンバル";d.demo=true;
+  d.gatt={connected:false,connect:async()=>{d.gatt.connected=true;return srv;},disconnect(){clearInterval(t);d.gatt.connected=false;d.dispatchEvent(new Event("gattserverdisconnected"));}};
+  return d;
+}
+
+/* ---- 画面 ---- */
+function go(n){if(n!=="drive")release(true);document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));scrollTo(0,0);}
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
+$("connect").onclick=()=>link(true);$("again").onclick=()=>link(false);
+$("cut").onclick=async()=>{release(true);await chain;if(dev)dev.gatt.disconnect();};
+$("arm").onchange=async e=>{if(!e.target.checked){release(true);await chain;armed=false;}else armed=true;refresh();};
+$("hex").oninput=refresh;$("send").onclick=()=>run($("hex").value,$("sendMsg"));
+$("save").onclick=()=>{const n=$("cname").value.trim(),h=$("hex").value.trim();try{build(h,null,true);}catch(e){$("sendMsg").textContent=e.message;return;}if(!n){$("sendMsg").textContent="名前を入れてください";return;}cfg.cmds.push({name:n,hex:h});persist();drawCmds();refresh();$("cname").value="";$("sendMsg").textContent="保存しました。「操作」に並びます。";};
+for(const k of ["tpl","max","hz","invP","invT"])$(k).onchange=()=>{release(true);const o=Object.assign({},cfg);o[k]=$(k).type==="checkbox"?$(k).checked:$(k).value;cfg=cleanCfg(o);persist();fill();};
+$("guideBtn").onclick=guide;$("analyze").onclick=analyze;
+$("clear").onclick=()=>{recs=[];pending=[];$("log").textContent="";$("result").replaceChildren();};
+function manual(t){const m=$("manual");m.hidden=false;m.value=t;m.focus();m.select();$("recMsg").textContent="下の欄を長押しして、全選択・コピーしてください。";}
+$("copy").onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);$("recMsg").textContent="コピーしました。Claudeに貼れば続きを解析できます。";}catch(e){manual(t);}};
+$("share").onclick=async()=>{const t=report();if(!navigator.share)return manual(t);try{await navigator.share({title:"S1の記録",text:t});}catch(e){if(e.name!=="AbortError")manual(t);}};
+$("exp").onclick=()=>{$("cfg").hidden=false;$("cfg").value=JSON.stringify(cfg,null,1);$("cfg").select();};
+$("imp").onclick=()=>{const c=$("cfg");if(c.hidden||!c.value.trim()){c.hidden=false;c.value="";c.placeholder="ここにJSONを貼り、もう一度「設定を読み込む」";c.focus();return;}try{const o=JSON.parse(c.value);release(true);cfg=cleanCfg(o);persist();fill();c.hidden=true;$("driveMsg").textContent="読み込みました。";}catch(e){$("driveMsg").textContent="JSONとして読めませんでした。";}};
+if(!navigator.bluetooth)$("linkMsg").textContent="このブラウザではBluetoothが使えません。iPhoneではBluefyで開いてください。練習モードは使えます。";
+window.__s1={build,SUMS,guess};
+fill();go("link");
+})();
+</script>
+</body>
+</html>
