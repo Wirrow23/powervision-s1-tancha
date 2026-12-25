@@ -205,6 +205,9 @@
   var server = null;        // GATT接続
   var writable = [];        // {ch, serviceUuid, charUuid, props}
   var busy = false;
+  var busySince = 0;        // 接続処理を始めた時刻
+  var pickNo = 0;           // 一覧を出した回数（古い失敗を無視するため）
+  var BUSY_LIMIT = 20000;   // これを過ぎたら「つなぐ」でやり直せる
   var listenerDeviceId = null;
 
   /* ---------- 記録 ---------- */
@@ -229,8 +232,8 @@
     if (name !== undefined) deviceNameEl.textContent = name;
   }
   function refreshButtons(){
-    var connected = !!(server && server.connected);
-    connectBtn.disabled = busy || !navigator.bluetooth;
+    var connected = !!(server && server.connected !== false);
+    // 「つなぐ」は無効にしない。返事が来ないと押せないまま固まるため。
     reconnectBtn.disabled = busy || !device || connected;
     disconnectBtn.disabled = !connected;
     sendBtn.disabled = !connected || writable.length === 0;
@@ -513,8 +516,23 @@
   }
 
   connectBtn.addEventListener("click", function(){
-    if (!navigator.bluetooth) return;
-    busy = true; refreshButtons();
+    if (!navigator.bluetooth){
+      setStatus("Bluetoothが使えません", "", "");
+      log("「つなぐ」が押されましたが、Bluetoothの機能がまだありません。ページを読み込み直してください。");
+      return;
+    }
+    if (busy){
+      var left = Math.ceil((BUSY_LIMIT - (Date.now() - busySince)) / 1000);
+      if (left > 0){
+        log("いま接続の処理中です。あと" + left + "秒たっても進まなければ、もう一度押してください。");
+        return;
+      }
+      log("前の接続処理が進まないため、やり直します。");
+      try { if (device) device.gatt.disconnect(); } catch (e) { /* 続行 */ }
+      server = null; writable = []; rebuildWriteTargets();
+      busy = false;
+    }
+    var my = ++pickNo;
     var services = optionalServices(scanMode.value);
     log("機器を探します（探し方: " + (scanMode.value === "full" ? "全部" : "軽い") +
         "、名前なしも含め全機器を受け付けます、宣言する窓口 " + services.length +
@@ -527,26 +545,36 @@
       acceptAllDevices: true,
       optionalServices: services
     }).then(function(dev){
-      return connectTo(dev);
-    }).catch(function(err){
-      explainError(err);
-      setStatus(server && server.connected ? "接続中" : "未接続",
-                server && server.connected ? "on" : "",
-                device ? (device.name || "(名前なし)") : "");
-    }).then(function(){
-      busy = false; refreshButtons();
+      if (busy) return; // 先に選ばれた機器の接続が進んでいる
+      var run = busySince = Date.now();
+      busy = true; refreshButtons();
+      return connectTo(dev).then(function(){ finish(run); }, function(err){
+        if (run === busySince) fail(err);
+        finish(run);
+      });
+    }, function(err){
+      if (my === pickNo && !busy) fail(err); // 押し直した後の古い失敗は無視
     });
   });
+  function finish(run){
+    if (run !== busySince) return;
+    busy = false; refreshButtons();
+  }
+  function fail(err){
+    var on = !!(server && server.connected !== false);
+    explainError(err);
+    setStatus(on ? "接続中" : "未接続", on ? "on" : "",
+              device ? (device.name || "(名前なし)") : "");
+  }
 
   reconnectBtn.addEventListener("click", function(){
-    if (!device) return;
+    if (!device || busy) return;
+    var run = busySince = Date.now();
     busy = true; refreshButtons();
     log("同じ機器につなぎ直します…");
-    connectTo(device).catch(function(err){
-      explainError(err);
-      setStatus("未接続", "", device.name || "(名前なし)");
-    }).then(function(){
-      busy = false; refreshButtons();
+    connectTo(device).then(function(){ finish(run); }, function(err){
+      if (run === busySince) fail(err);
+      finish(run);
     });
   });
 
@@ -711,6 +739,16 @@
     log("このブラウザではBluetooth（Web Bluetooth）が使えません。");
     log("iPhoneならC.ブラウザ、パソコンならWindowsのChromeで開いてください。");
     setStatus("Bluetooth非対応", "", "");
+    // ブラウザによってはBluetoothの準備が少し遅れるので、10秒だけ待つ
+    var tries = 0, timer = setInterval(function(){
+      if (navigator.bluetooth){
+        clearInterval(timer);
+        document.getElementById("unsupported").className = "warn";
+        setStatus("未接続", "", "");
+        log("Bluetoothの準備ができました。「つなぐ」を押してください。");
+        refreshButtons();
+      } else if (++tries >= 40) clearInterval(timer);
+    }, 250);
   } else {
     log("Bluetoothは使えそうです。「つなぐ」を押してください。");
     log("探し方は「軽い」が既定です。名前なしも含め全機器を受け付け、ジンバルの窓口 " +

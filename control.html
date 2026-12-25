@@ -232,15 +232,15 @@ function handle(f){
 const reply=(a,ms)=>new Promise(r=>{const t=setTimeout(()=>{wait.delete(a);r(null);},ms);wait.set(a,v=>{clearTimeout(t);r(v);});});
 
 /* ---- 接続 ---- */
-let dev=null,rx=null,busy=false,beatT=0,t0=0,chain=Promise.resolve();
-const online=()=>!!(dev&&dev.gatt.connected&&rx);
+let dev=null,rx=null,busy=false,pickNo=0,beatT=0,t0=0,chain=Promise.resolve();
+const online=()=>!!(dev&&rx&&dev.gatt.connected!==false);
 const limit=(p,ms,n)=>{let t;return Promise.race([p,new Promise((_,j)=>{t=setTimeout(()=>j(Error(n+"が時間切れです")),ms);})]).finally(()=>clearTimeout(t));};
 const q=f=>{const p=chain.then(f);chain=p.catch(()=>{});return p;};
 function send(name,make,beat){return q(async()=>{
   if(!online())throw Error("つながっていません");
-  const b=typeof make==="function"?make():make,p=rx.properties;if(!b)return;
+  const b=typeof make==="function"?make():make,p=rx.properties||{};if(!b)return;
   add("送信 "+name,b,beat);
-  await limit(p.writeWithoutResponse&&rx.writeValueWithoutResponse?rx.writeValueWithoutResponse(b):rx.writeValueWithResponse?rx.writeValueWithResponse(b):rx.writeValue(b),4000,"送信");
+  await limit(p.writeWithoutResponse!==false&&rx.writeValueWithoutResponse?rx.writeValueWithoutResponse(b):rx.writeValueWithResponse?rx.writeValueWithResponse(b):rx.writeValue(b),4000,"送信");
 });}
 const inform=(op,a,v)=>send((op===OP.read?"読む ":"書く ")+(ADDR[a]||"番号"+a)+(op===OP.read?"":" = "+v),P.inform(op,a,v));
 async function setInform(a,v,n){try{const r=reply(a,1500);await inform(OP.write,a,v);const g=await r;$("setMsg").textContent=g===null?n+"を送りました（本体の返事なし）":n+"を変更しました";}catch(e){$("setMsg").textContent="変更できませんでした: "+e.message;}}
@@ -253,16 +253,20 @@ function refresh(){
 function onRx(e){const v=e.target.value;if(v)feed(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)).forEach(handle);}
 function onCut(){clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;add("切断されました");status("未接続");refresh();}
 async function link(pick){
-  if(busy)return;busy=true;$("linkMsg").textContent="";refresh();
+  if(busy)return;const my=++pickNo;let run=false;$("linkMsg").textContent="";
   try{
     if(!navigator.bluetooth)throw Error("このブラウザはBluetoothに対応していません。iPhoneではBluefyで開いてください");
     if(pick){
       const o={optionalServices:[NUS]};if($("all").checked)o.acceptAllDevices=true;else o.filters=[{namePrefix:"S1-"},{namePrefix:"MG10-"}];
+      // 一覧を出している間はボタンを止めない（返事が来ないブラウザで固まるため）
+      if(!online())status("一覧から選んでください","busy");
       const d=await navigator.bluetooth.requestDevice(o);
+      if(busy)return;
+      busy=run=true;refresh();
       if(dev&&dev!==d){dev.removeEventListener("gattserverdisconnected",onCut);if(dev.gatt.connected)dev.gatt.disconnect();onCut();}
       if(dev!==d){dev=d;dev.addEventListener("gattserverdisconnected",onCut);}
     }
-    status("接続しています…","busy");
+    busy=run=true;refresh();status("接続しています…","busy");
     const srv=await limit(dev.gatt.connect(),20000,"接続"),sv=await limit(srv.getPrimaryService(NUS),15000,"窓口の確認");
     const w=await limit(sv.getCharacteristic(RX),8000,"送信口の確認"),n=await limit(sv.getCharacteristic(TX),8000,"受信口の確認");
     n.addEventListener("characteristicvaluechanged",onRx);await limit(n.startNotifications(),8000,"受信の開始");
@@ -273,9 +277,10 @@ async function link(pick){
     await inform(OP.read,44,0);await inform(OP.read,19,0);await send("版数を読む",P.version());
     $("linkMsg").textContent="つながりました。「操作」で動かせます。";
   }catch(e){
+    if(!run&&(busy||my!==pickNo))return;
     $("linkMsg").textContent=e.name==="NotFoundError"&&!online()?"機器が選ばれなかったか、S1の通信窓口がありませんでした。":"つながりませんでした: "+(e.message||e);
     if(!online()){if(dev&&dev.gatt.connected)dev.gatt.disconnect();status("未接続");}
-  }finally{busy=false;refresh();}
+  }finally{if(run)busy=false;refresh();}
 }
 
 /* ---- スティック: 「画面の中心から外れた標的」を送り続けて動かす ---- */
@@ -366,7 +371,10 @@ const report=()=>"S1 コントローラー 記録\n"+navigator.userAgent+"\n"+re
 function manual(t){const m=$("manual");m.hidden=false;m.value=t;m.focus();m.select();$("recMsg").textContent="下の欄を長押しして、全選択・コピーしてください。";}
 $("copy").onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);$("recMsg").textContent="コピーしました。";}catch(e){manual(t);}};
 $("share").onclick=async()=>{const t=report();if(!navigator.share)return manual(t);try{await navigator.share({title:"S1の記録",text:t});}catch(e){if(e.name!=="AbortError")manual(t);}};
-if(!navigator.bluetooth)$("linkMsg").textContent="このブラウザではBluetoothが使えません。iPhoneではBluefyで開いてください。";
+if(!navigator.bluetooth){
+  $("linkMsg").textContent="このブラウザではBluetoothが使えません。iPhoneではBluefyかコネクトブラウザで開いてください。";
+  let n=0;const t=setInterval(()=>{if(navigator.bluetooth){clearInterval(t);$("linkMsg").textContent="";}else if(++n>=40)clearInterval(t);},250);
+}
 window.__s1={P,feed,crc,reset(){posN=angN=0;}};
 draw();refresh();go("link");
 })();
