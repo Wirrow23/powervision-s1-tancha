@@ -60,6 +60,7 @@ td.hit{background:#4d3812;color:#ffd595}
 #box{position:absolute;border:3px solid var(--key);border-radius:6px}
 .set{display:grid;grid-template-columns:1fr minmax(130px,46%);gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
 .set label{margin:0}
+.lvrow>*{flex:1 1 0;min-width:0;padding:9px 4px}
 button.on{border-color:var(--key);color:var(--key)}
 </style>
 </head>
@@ -105,6 +106,8 @@ button.on{border-color:var(--key);color:var(--key)}
   <div class="row"><button id="cam" class="key">カメラを開く</button><button id="track" disabled>追尾を始める</button></div>
   <label for="facing">カメラ</label><select id="facing"><option value="environment">背面</option><option value="user">前面</option></select>
   <label class="check" for="flip"><input id="flip" type="checkbox">追う向きを左右逆にする</label>
+  <label class="check" for="flipY"><input id="flipY" type="checkbox">追う向きを上下逆にする</label>
+  <label for="gainY">上下の追いかけの強さ</label><select id="gainY"><option value="1">ふつう</option><option value="2">強い（2倍）</option><option value="3">とても強い（3倍）</option></select>
   <p class="sub">顔検出の部品は初回だけ外部（jsDelivrとGoogle）から読み込みます。映像は送信しません。</p>
 </section>
 
@@ -189,6 +192,8 @@ const S={};let level=0;
 for(const s of SETS){const c=el("select",{id:"s"+s.a,disabled:true},...s.o.map((t,i)=>el("option",{value:s.v?s.v[i]:i,textContent:t})));c.onchange=()=>setInform(s.a,+c.value,s.n);S[s.a]=c;$("sets").append(el("div",{className:"set"},el("label",{htmlFor:c.id,textContent:s.n}),c));}
 const lv=el("input",{id:"lv",type:"number",min:-10,max:10,step:0.1,value:0,disabled:true});lv.onchange=()=>{const v=clamp(Math.round((+lv.value||0)*10),-100,100);lv.value=v/10;setInform(19,v,"水平の微調整");};
 $("sets").append(el("div",{className:"set"},el("label",{htmlFor:"lv",textContent:"水平の微調整（度）"}),lv));
+const lvB=[-0.5,-0.1,0.1,0.5].map(d=>{const b=el("button",{className:"run",textContent:(d>0?"＋":"－")+Math.abs(d)});b.onclick=()=>{lv.value=clamp(Math.round((+lv.value||0)*10+d*10),-100,100)/10;lv.onchange();};return b;});
+$("sets").append(el("div",{className:"row lvrow"},...lvB),el("p",{className:"sub",textContent:"カメラが傾くときは、0.5度ずつ押して水平に合わせます。"}));
 function put(a,v){if(!S[a])return;if(a===14||a===15)v=v<=30?15:v<=70?50:85;S[a].value=v;}
 
 /* ---- 記録 ---- */
@@ -232,7 +237,7 @@ function handle(f){
 const reply=(a,ms)=>new Promise(r=>{const t=setTimeout(()=>{wait.delete(a);r(null);},ms);wait.set(a,v=>{clearTimeout(t);r(v);});});
 
 /* ---- 接続 ---- */
-let dev=null,rx=null,busy=false,pickNo=0,beatT=0,t0=0,chain=Promise.resolve();
+let dev=null,rx=null,busy=false,pickNo=0,userCut=false,upAt=0,retry=0,retryT=0,beatT=0,t0=0,chain=Promise.resolve();
 const online=()=>!!(dev&&rx&&dev.gatt.connected!==false);
 const limit=(p,ms,n)=>{let t;return Promise.race([p,new Promise((_,j)=>{t=setTimeout(()=>j(Error(n+"が時間切れです")),ms);})]).finally(()=>clearTimeout(t));};
 const q=f=>{const p=chain.then(f);chain=p.catch(()=>{});return p;};
@@ -251,7 +256,17 @@ function refresh(){
   $("pad").classList.toggle("off",!on);$("track").disabled=!on||!det||!stream;$("track").textContent=tracking?"追尾を止める":"追尾を始める";$("track").className=tracking?"stop":"";
 }
 function onRx(e){const v=e.target.value;if(v)feed(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)).forEach(handle);}
-function onCut(){clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;add("切断されました");status("未接続");refresh();}
+// S1は接続の直後に切ってくることがある。少し待ってつなぎ直すと通るので、3回まで自動でやり直す。
+const RETRY=3,EARLY=8000;
+function again(){
+  if(userCut||!dev||document.hidden)return false;
+  if(retry>=RETRY){$("linkMsg").textContent="3回つなぎ直しましたが、だめでした。iPhoneの「設定 → Bluetooth」でS1の登録を解除し、S1の電源を入れ直してから「つなぐ」を押してください。";return false;}
+  retry++;clearTimeout(retryT);add("すぐ切れたので、つなぎ直します（"+retry+" / "+RETRY+"）");
+  status("つなぎ直しています…","busy");$("linkMsg").textContent="S1が接続直後に切れました。自動でつなぎ直しています（"+retry+" / "+RETRY+"）。";
+  $("cut").disabled=false;
+  retryT=setTimeout(()=>{if(!userCut&&!online())link(false,true);},1200);return true;
+}
+function onCut(){const early=upAt&&Date.now()-upAt<EARLY;upAt=0;clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;add("切断されました");status("未接続");refresh();if(early&&!busy)again();}
 async function recall(){
   if(dev||!navigator.bluetooth||!navigator.bluetooth.getDevices)return false;
   try{
@@ -264,14 +279,14 @@ async function recall(){
     refresh();return true;
   }catch(e){add("前回の機器を読めません: "+(e.message||e));return false;}
 }
-async function link(pick){
-  if(busy)return;const my=++pickNo;let run=false;$("linkMsg").textContent="";
+async function link(pick,auto){
+  if(busy)return;clearTimeout(retryT);if(!auto)retry=0;userCut=false;const my=++pickNo;let run=false,failed=false;$("linkMsg").textContent="";
   try{
     if(!navigator.bluetooth)throw Error("このブラウザはBluetoothに対応していません。iPhoneではBluefyで開いてください");
     if(!pick&&!dev)await recall();
     if(!pick&&!dev)throw Error("前回のS1を覚えていません。「つなぐ」から選んでください");
     if(pick){
-      const o={optionalServices:[NUS]};if($("all").checked)o.acceptAllDevices=true;else o.filters=[{namePrefix:"S1-"},{namePrefix:"MG10-"}];
+      const o={optionalServices:[NUS]};if($("all").checked)o.acceptAllDevices=true;else o.filters=[{namePrefix:"S1-"},{namePrefix:"MG10-"},{services:[NUS]}];
       // 一覧を出している間はボタンを止めない（返事が来ないブラウザで固まるため）
       if(!online())status("一覧から選んでください","busy");
       const d=await navigator.bluetooth.requestDevice(o);
@@ -284,23 +299,25 @@ async function link(pick){
     const srv=await limit(dev.gatt.connect(),20000,"接続"),sv=await limit(srv.getPrimaryService(NUS),15000,"窓口の確認");
     const w=await limit(sv.getCharacteristic(RX),8000,"送信口の確認"),n=await limit(sv.getCharacteristic(TX),8000,"受信口の確認");
     n.addEventListener("characteristicvaluechanged",onRx);await limit(n.startNotifications(),8000,"受信の開始");
-    rx=w;add("接続: "+(dev.name||"名前なし"));status(dev.name||"名前なし","on");
+    rx=w;upAt=Date.now();add("接続: "+(dev.name||"名前なし"));status(dev.name||"名前なし","on");
     // 純正アプリと同じ順: 設定の読み出し → 毎秒の定期送信
     await inform(OP.read,12,0);t0=Date.now();clearInterval(beatT);
     beatT=setInterval(()=>{if(online())send("定期",()=>P.beat(Date.now()-t0,camFront(),false),true).catch(()=>{});},1000);
     await inform(OP.read,44,0);await inform(OP.read,19,0);await send("版数を読む",P.version());
+    if(!online())throw Error("途中で切断されました");
     $("linkMsg").textContent="つながりました。「操作」で動かせます。";
   }catch(e){
     if(!run&&(busy||my!==pickNo))return;
     $("linkMsg").textContent=e.name==="NotFoundError"&&!online()?"機器が選ばれなかったか、S1の通信窓口がありませんでした。":"つながりませんでした: "+(e.message||e);
     if(!online()){if(dev&&dev.gatt.connected)dev.gatt.disconnect();status("未接続");}
-  }finally{if(run)busy=false;refresh();}
+    failed=run;
+  }finally{if(run)busy=false;refresh();if(failed&&!online())again();}
 }
 
 /* ---- スティック: 「画面の中心から外れた標的」を送り続けて動かす ---- */
-let cfg={speed:"120",invX:false,invY:false,flip:false};
+let cfg={speed:"120",invX:false,invY:false,flip:false,flipY:false,gainY:"1"};
 try{const o=JSON.parse(localStorage.getItem("s1-control-v2")||"{}");for(const k in cfg)if(typeof o[k]===typeof cfg[k])cfg[k]=o[k];}catch(e){}
-if(!["120","220","340"].includes(cfg.speed))cfg.speed="120";
+if(!["120","220","340"].includes(cfg.speed))cfg.speed="120";if(!["1","2","3"].includes(cfg.gainY))cfg.gainY="1";
 for(const k in cfg){const c=$(k),b=typeof cfg[k]==="boolean";if(b)c.checked=cfg[k];else c.value=cfg[k];c.addEventListener("change",()=>{cfg[k]=b?c.checked:c.value;try{localStorage.setItem("s1-control-v2",JSON.stringify(cfg));}catch(e){}});}
 let st={x:0,y:0},held=null,loop=0,flying=false,first=true;
 function draw(){$("knob").style.left=50+st.x*34+"%";$("knob").style.top=50+st.y*34+"%";$("read").textContent="左右 "+Math.round(st.x*100)+"　上下 "+Math.round(-st.y*100);}
@@ -318,7 +335,7 @@ pad.addEventListener("pointermove",e=>{if(e.pointerId===held)move(e);});
 function stopAll(){release();stopTrack();if(angling)endAngle();if(online())halt();}
 $("stop").onclick=stopAll;
 document.addEventListener("visibilitychange",()=>{if(document.hidden){release();stopTrack();}});
-addEventListener("pagehide",()=>{release();stopTrack();if(dev&&dev.gatt.connected)dev.gatt.disconnect();});
+addEventListener("pagehide",()=>{userCut=true;clearTimeout(retryT);release();stopTrack();if(dev&&dev.gatt.connected)dev.gatt.disconnect();});
 
 /* ---- 角度 ---- */
 let angling=false;
@@ -360,15 +377,19 @@ function tick(id){
   const b=ds.map(d=>d.boundingBox).filter(Boolean).sort((a,b)=>b.width*b.height-a.width*a.height)[0],W=video.videoWidth,H=video.videoHeight,B=$("box");
   if(b){const r=video.getBoundingClientRect(),k=Math.min(r.width/W,r.height/H),ox=(r.width-W*k)/2,oy=(r.height-H*k)/2;B.hidden=false;B.style.cssText="left:"+(ox+b.originX*k)+"px;top:"+(oy+b.originY*k)+"px;width:"+b.width*k+"px;height:"+b.height*k+"px";}else B.hidden=true;
   $("faceMsg").textContent=b?(tracking?"追尾しています。":"顔が見つかりました。"):(tracking?"顔を見失いました。止めて待っています。":"顔を探しています。");
+  const hv=$("vHv").textContent;
+  if(online()&&(hv==="横"&&W<H||hv==="縦"&&W>H))$("faceMsg").textContent="S1は"+hv+"向き、映像は"+(W<H?"縦":"横")+"向きです。iPhoneの「画面縦向きのロック」を解除してください。このままだと追う向きがずれます。";
   if(!tracking||flying)return;
   const front=camFront();let o;
-  if(b){miss=0;const w=clamp(Math.round(b.width/W*1000),1,1000),h=clamp(Math.round(b.height/H*1000),1,1000);let x=clamp(Math.round(b.originX/W*1000),0,1000-w);if(cfg.flip)x=1000-x-w;o={x,y:clamp(Math.round(b.originY/H*1000),0,1000-h),w,h,front,first:tFirst};tFirst=false;}
+  if(b){miss=0;const w=clamp(Math.round(b.width/W*1000),1,1000),h=clamp(Math.round(b.height/H*1000),1,1000);let x=clamp(Math.round(b.originX/W*1000),0,1000-w);if(cfg.flip)x=1000-x-w;
+    let cy=(b.originY+b.height/2)/H*1000-500;cy=500+cy*(+cfg.gainY)*(cfg.flipY?-1:1);
+    o={x,y:clamp(Math.round(cy-h/2),0,1000-h),w,h,front,first:tFirst};tFirst=false;}
   else{if(miss++>5)return;tFirst=true;o=LOST(front);}
   flying=true;send(b?"顔の位置":"顔なし",()=>tracking?P.target(o):null).catch(()=>{tracking=false;refresh();}).finally(()=>flying=false);
 }
 function stopTrack(){if(!tracking)return;tracking=false;if(online())halt();refresh();}
 $("cam").onclick=()=>stream?closeCam():openCam();
-$("facing").onchange=()=>{if(stream){closeCam();openCam();}};
+$("facing").onchange=async()=>{if(!stream)return;const was=tracking;closeCam();await openCam();if(was&&stream&&det&&online())$("track").onclick();};
 $("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;refresh();}};
 
 /* ---- 画面 ---- */
@@ -376,7 +397,7 @@ function go(n){if(n!=="drive")release();if(n!=="face"&&stream)closeCam();documen
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
 document.querySelectorAll("[data-inform]").forEach(b=>b.onclick=()=>{const [a,v]=b.dataset.inform.split(",").map(Number);inform(OP.write,a,v).catch(e=>add(e.message));});
 $("connect").onclick=()=>link(true);$("again").onclick=()=>link(false);recall();
-$("cut").onclick=async()=>{stopAll();await chain;if(dev)dev.gatt.disconnect();};
+$("cut").onclick=async()=>{userCut=true;clearTimeout(retryT);if(!online()){status("未接続");$("linkMsg").textContent="中止しました。";refresh();return;}stopAll();await chain;if(dev)dev.gatt.disconnect();};
 $("activate").onclick=async()=>{try{const r=reply(44,3000);await inform(OP.write,44,1);const v=await r;$("linkMsg").textContent=v===1?"有効化できました。":"返事を確認できません。つなぎ直して「有効化」の表示を見てください。";}catch(e){$("linkMsg").textContent="送れませんでした: "+e.message;}};
 function raw(op){const a=+$("ra").value,v=Math.trunc(+$("rv").value||0);if(!(Number.isInteger(a)&&a>=10&&a<=53)||[45,49].includes(a)){$("recMsg").textContent="番号は10〜53です（版数を書き換える45と49は送れません）。";return;}inform(op,a,v).then(()=>$("recMsg").textContent="送りました。",e=>$("recMsg").textContent=e.message);}
 $("rget").onclick=()=>raw(OP.read);$("rset").onclick=()=>raw(OP.write);
