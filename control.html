@@ -109,7 +109,7 @@ button.on{border-color:var(--key);color:var(--key)}
 </div>
 <div id="shoot">
   <div id="zrow"><button id="zOut" aria-label="ズームを引く">－</button><input id="zoom" type="range" min="0" max="1000" value="0" aria-label="ズーム"><button id="zIn" aria-label="ズームで寄る">＋</button><span id="zv">1.0倍</span></div>
-  <div id="srow"><div><button id="mPhoto" aria-pressed="true">写真</button><button id="mVideo" aria-pressed="false">動画</button></div><button id="shutter" aria-label="写真を撮る" disabled></button><div><button id="swap">前/背面</button><button id="track" disabled>追尾</button></div></div>
+  <div id="srow"><div><button id="mPhoto" aria-pressed="true">写真</button><button id="mVideo" aria-pressed="false">動画</button></div><button id="shutter" aria-label="写真を撮る" disabled></button><div><button id="swap">前/背面</button><button id="track">追尾</button></div></div>
 </div>
 <main id="sheet">
 
@@ -198,7 +198,7 @@ button.on{border-color:var(--key);color:var(--key)}
 <script>
 (function(){
 "use strict";
-const APP="0.6.1"; // 公開するたびに上げる
+const APP="0.6.2"; // 公開するたびに上げる
 const $=id=>document.getElementById(id);
 $("appVer").textContent=APP;
 const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e",RX="6e400002-b5a3-f393-e0a9-e50e24dcca9e",TX="6e400003-b5a3-f393-e0a9-e50e24dcca9e";
@@ -272,7 +272,7 @@ function add(m,b,beat){
 }
 
 /* ---- 受信 ---- */
-const wait=new Map();let pitch=0;
+const wait=new Map();let pitch=0,act=null;
 function handle(f){
   const d=new DataView(f.buffer),ty=f[3];
   if(ty===15&&f.length>=28){
@@ -280,6 +280,7 @@ function handle(f){
     $("vBat").textContent=f[10]+"%";$("hBat").textContent="電池 "+f[10]+"%";$("vHv").textContent=b2(0)?"縦":"横";
     for(const [i,o] of [["vYaw",12],["vPitch",14],["vRoll",16]])$(i).textContent=d.getInt16(o,true)+"°";
     pitch=d.getInt16(14,true);const w=[];
+    if(act===0)w.push("有効化されていません（「接続」で有効化）");
     if(bit(4))w.push("スマホが付いていません");if(b2(2))w.push("バランスが合っていません");if(b2(1))w.push("引っかかっています");
     if(bit(28))w.push("待機中です。本体のボタンで起こしてください");
     if(bit(9)||bit(10)||bit(11))w.push("可動範囲の端です");if(bit(12)||bit(13)||bit(14)||bit(15)||bit(16)||bit(17))w.push("モーター系の異常が出ています");
@@ -291,7 +292,7 @@ function handle(f){
     const a=f[6],v=d.getInt32(7,true),u=v>>>0;let t="受信 "+(ADDR[a]||"番号"+a);
     if(a===12){put(11,u&31);put(13,u>>>5&1);put(14,u>>>6&127);put(15,u>>>13&255);put(42,u>>>21&1);put(16,u>>>22&1);put(17,u>>>23&1);}
     else if(a===35){const k=KEYS.filter(k=>u>>>k[1]&(1<<k[2])-1).map(k=>k[0]+(u>>>k[1]&(1<<k[2])-1));t+=" ["+(k.join(" ")||"離す")+"]";setTimeout(bodyKey,0,u);}
-    else if(a===44){$("vAct").textContent=v===1?"済み":"まだ";$("actBox").hidden=v===1;if(v===1&&fresh&&tab==="link")go("");fresh=false;}
+    else if(a===44){act=v===1?1:0;$("vAct").textContent=v===1?"済み":"まだ";$("actBox").hidden=v===1;if(v===1&&fresh&&tab==="link")go("");fresh=false;}
     else if(a===80){caliGot(u&7,u>>>3&15);t+=" 状態"+(u&7)+" 進み"+(u>>>3&15)*10+"%";}
     else if(a===19){level=v;lv.value=v/10;}
     else {put(a,v);t+=" = "+v;}
@@ -320,7 +321,7 @@ let caliAsk=false,caliT=0,tab="",fresh=false;
 function refresh(){
   const on=online(),free=on&&!caliT;$("connect").disabled=busy;$("again").disabled=busy||!dev||on;$("cut").disabled=!on;$("stop").hidden=!on;
   document.querySelectorAll(".run,#activate").forEach(b=>b.disabled=!free);Object.values(S).concat(lv).forEach(c=>c.disabled=!free);
-  $("pad").classList.toggle("off",!free);$("track").disabled=!free||!det||!stream;$("track").textContent=tracking?"追尾停止":"追尾";$("track").className=tracking?"stop":"";
+  $("pad").classList.toggle("off",!free);$("track").disabled=!!caliT;$("track").textContent=tracking?"追尾停止":"追尾";$("track").className=tracking?"stop":"";
   const rc=!!recorder;$("shutter").disabled=!stream||shotBusy;$("cam").hidden=!!stream;for(const i of ["swap","facing","qual","mic","camClose","mPhoto","mVideo"])$(i).disabled=rc||i==="camClose"&&!stream;for(const i of ["zIn","zOut","zoom"])$(i).disabled=!stream;
 }
 function onRx(e){const v=e.target.value;if(v)feed(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)).forEach(handle);}
@@ -334,7 +335,7 @@ function again(){
   $("cut").disabled=false;
   retryT=setTimeout(()=>{if(!userCut&&!online())link(false,true);},1200);return true;
 }
-function onCut(){if(caliT||caliAsk)caliEnd(caliT?"接続が切れたため、校正の結果が分かりません。":"");const early=upAt&&Date.now()-upAt<EARLY;upAt=0;clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;$("hBat").textContent="";add("切断されました");status("未接続");refresh();if(early&&!busy)again();}
+function onCut(){if(caliT||caliAsk)caliEnd(caliT?"接続が切れたため、校正の結果が分かりません。":"");const early=upAt&&Date.now()-upAt<EARLY;upAt=0;clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;$("hBat").textContent="";act=null;add("切断されました");status("未接続");refresh();if(early&&!busy)again();}
 async function recall(){
   if(dev||!navigator.bluetooth||!navigator.bluetooth.getDevices)return false;
   try{
@@ -427,7 +428,7 @@ async function loadDet(){
   const mk=d=>v.FaceDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:"VIDEO",minDetectionConfidence:.5});
   try{det=await mk("GPU");}catch(e){det=await mk("CPU");}
 }
-function closeCam(){camOpen++;stopRec();stopTrack();holdDir=0;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.style.transform="";$("box").hidden=true;$("info").textContent=ver();$("faceMsg").textContent="";refresh();}
+function closeCam(){if(stream)add("カメラを閉じた");camOpen++;stopRec();stopTrack();holdDir=0;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.style.transform="";$("box").hidden=true;$("info").textContent=ver();$("faceMsg").textContent="";refresh();}
 const size=()=>cfg.qual==="1080"?[1920,1080]:[1280,720];
 const base=min=>{const [w,h]=size();return {width:{ideal:w},height:{ideal:h},frameRate:min?{min:50,ideal:60}:{ideal:60}};};
 let want=null;
@@ -597,7 +598,19 @@ $("cam").onclick=openCam;$("camClose").onclick=()=>{closeCam();try{localStorage.
 $("swap").onclick=()=>{const f=$("facing");f.value=f.value==="user"?"environment":"user";f.onchange();};
 $("qual").addEventListener("change",()=>$("facing").onchange());
 $("facing").onchange=async()=>{if(!stream||recorder)return;const was=tracking;closeCam();await openCam();if(was&&stream&&det&&online())$("track").onclick();};
-$("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 上下の速さ="+cfg.gainV+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();}};
+let starting=false;
+/* いつでも押せる。足りないもの（カメラ・顔検出）は開いてから始め、始められないときは理由を出す */
+$("track").onclick=async()=>{
+  if(tracking){add("追尾を止める操作");stopTrack();return;}
+  if(starting||caliT)return;
+  if(!online()){note("S1につながっていません。「接続」からつないでください。");add("追尾できない: 未接続");return;}
+  starting=true;
+  try{if(!stream){add("追尾のためカメラを開く");await openCam();}else if(!det){note("顔検出を読み込んでいます…");await loadDet();const id=camOpen;requestAnimationFrame(()=>tick(id));}}
+  catch(e){note("顔検出を読み込めないので、追尾できません。通信を確かめてください。");add("追尾できない: "+(e.message||e));}
+  starting=false;
+  if(!stream||!det||!online()||tracking){if(!tracking)add("追尾できない: カメラ"+(stream?"あり":"なし")+" 顔検出"+(det?"あり":"なし")+" 接続"+(online()?"あり":"なし"));return;}
+  if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 上下の速さ="+cfg.gainV+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();
+};
 
 /* 水平の自動校正: 設定番号80へ命令(op=3)、値0。返事はビット0-2=状態(0実行中 1成功 2・3失敗)、ビット3-6=進み(×10%) */
 function caliEnd(m){clearTimeout(caliT);caliT=0;caliAsk=false;$("cali").textContent="自動校正をする";$("caliNo").hidden=true;$("caliMsg").textContent=m;refresh();}
@@ -626,8 +639,7 @@ async function centerKey(n){
   if($("cam").disabled)return;
   if(n===3){if(recorder){note("録画中はカメラを切り替えられません。");return;}const f=$("facing");f.value=f.value==="user"?"environment":"user";add("中央ボタン3回: "+(f.value==="user"?"前面":"背面")+"カメラ");await f.onchange();return;}
   if(tracking){stopTrack();return;}
-  if(!stream)await openCam();
-  if(stream&&det&&online()&&!tracking&&!$("track").disabled)$("track").onclick();
+  await $("track").onclick();
 }
 
 /* ---- 画面 ---- */
@@ -648,7 +660,7 @@ if(!navigator.bluetooth){
   $("linkMsg").textContent="このブラウザではBluetoothが使えません。iPhoneではBluefyかコネクトブラウザで開いてください。";
   let n=0;const t=setInterval(()=>{if(navigator.bluetooth){clearInterval(t);$("linkMsg").textContent="";}else if(++n>=40)clearInterval(t);},250);
 }
-window.__s1={P,feed,crc,reset(){posN=angN=0;}};
+window.__s1={ready:()=>!!(det&&stream&&online()),P,feed,crc,reset(){posN=angN=0;}};
 $("info").textContent=ver();setMode("photo");draw();refresh();go("link");roll();
 try{if(localStorage.getItem("s1-cam")==="1")openCam();}catch(e){}
 })();
