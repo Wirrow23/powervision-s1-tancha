@@ -294,7 +294,7 @@ async function link(pick,auto){
     if(!pick&&!dev)await recall();
     if(!pick&&!dev)throw Error("前回のS1を覚えていません。「つなぐ」から選んでください");
     if(pick){
-      const o={optionalServices:[NUS]};if($("all").checked)o.acceptAllDevices=true;else o.filters=[{namePrefix:"S1-"},{namePrefix:"MG10-"},{services:[NUS]}];
+      const o={optionalServices:[NUS]};if($("all").checked)o.acceptAllDevices=true;else o.filters=[{namePrefix:"S1-"},{namePrefix:"MG10-"}];
       // 一覧を出している間はボタンを止めない（返事が来ないブラウザで固まるため）
       if(!online())status("一覧から選んでください","busy");
       const d=await navigator.bluetooth.requestDevice(o);
