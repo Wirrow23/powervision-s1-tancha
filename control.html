@@ -106,7 +106,8 @@ button.on{border-color:var(--key);color:var(--key)}
   <div class="row"><button id="cam" class="key">カメラを開く</button><button id="track" disabled>追尾を始める</button></div>
   <label for="facing">カメラ</label><select id="facing"><option value="environment">背面</option><option value="user">前面</option></select>
   <label class="check" for="flip"><input id="flip" type="checkbox">追う向きを左右逆にする</label>
-  <label class="check" for="flipY"><input id="flipY" type="checkbox">追う向きを上下逆にする</label>
+  <label class="check" for="flipYF"><input id="flipYF" type="checkbox">前面カメラ: 追う向きを上下逆にする</label>
+  <label class="check" for="flipYB"><input id="flipYB" type="checkbox">背面カメラ: 追う向きを上下逆にする</label>
   <label for="gainY">上下の追いかけの強さ</label><select id="gainY"><option value="1">ふつう</option><option value="2">強い（2倍）</option><option value="3">とても強い（3倍）</option></select>
   <p class="sub">顔検出の部品は初回だけ外部（jsDelivrとGoogle）から読み込みます。映像は送信しません。</p>
 </section>
@@ -315,7 +316,7 @@ async function link(pick,auto){
 }
 
 /* ---- スティック: 「画面の中心から外れた標的」を送り続けて動かす ---- */
-let cfg={speed:"120",invX:false,invY:false,flip:false,flipY:false,gainY:"1"};
+let cfg={speed:"120",invX:false,invY:false,flip:false,flipYF:true,flipYB:false,gainY:"1"};
 try{const o=JSON.parse(localStorage.getItem("s1-control-v2")||"{}");for(const k in cfg)if(typeof o[k]===typeof cfg[k])cfg[k]=o[k];}catch(e){}
 if(!["120","220","340"].includes(cfg.speed))cfg.speed="120";if(!["1","2","3"].includes(cfg.gainY))cfg.gainY="1";
 for(const k in cfg){const c=$(k),b=typeof cfg[k]==="boolean";if(b)c.checked=cfg[k];else c.value=cfg[k];c.addEventListener("change",()=>{cfg[k]=b?c.checked:c.value;try{localStorage.setItem("s1-control-v2",JSON.stringify(cfg));}catch(e){}});}
@@ -352,6 +353,7 @@ const MP="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const MODEL="https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
 let det=null,stream=null,tracking=false,lastV=-1,lastS=0,tFirst=true,miss=0,camOpen=0;
 const video=$("video");
+function upDown(){return camFront()?cfg.flipYF:cfg.flipYB;}
 function camFront(){return !!stream&&$("facing").value==="user";}
 async function loadDet(){
   if(det)return;const v=await import(MP+"/vision_bundle.mjs"),fs=await v.FilesetResolver.forVisionTasks(MP+"/wasm");
@@ -383,7 +385,7 @@ function tick(id){
   if(!tracking||flying)return;
   const front=camFront();let o;
   if(b){miss=0;const w=clamp(Math.round(b.width/W*1000),1,1000),h=clamp(Math.round(b.height/H*1000),1,1000);let x=clamp(Math.round(b.originX/W*1000),0,1000-w);if(cfg.flip)x=1000-x-w;
-    let cy=(b.originY+b.height/2)/H*1000-500;cy=500+cy*(+cfg.gainY)*(cfg.flipY?-1:1);
+    let cy=(b.originY+b.height/2)/H*1000-500;cy=500+cy*(+cfg.gainY)*(upDown()?-1:1);
     o={x,y:clamp(Math.round(cy-h/2),0,1000-h),w,h,front,first:tFirst};tFirst=false;}
   else{if(miss++>5)return;tFirst=true;o=LOST(front);}
   flying=true;send(b?"顔の位置":"顔なし",()=>tracking?P.target(o):null).catch(()=>{tracking=false;refresh();}).finally(()=>flying=false);
@@ -391,7 +393,7 @@ function tick(id){
 function stopTrack(){if(!tracking)return;tracking=false;if(online())halt();refresh();}
 $("cam").onclick=()=>stream?closeCam():openCam();
 $("facing").onchange=async()=>{if(!stream)return;const was=tracking;closeCam();await openCam();if(was&&stream&&det&&online())$("track").onclick();};
-$("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 上下逆="+(cfg.flipY?"入":"切")+" 強さ="+cfg.gainY+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();}};
+$("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 強さ="+cfg.gainY+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();}};
 
 /* ---- 画面 ---- */
 function go(n){if(n!=="drive")release();if(n!=="face"&&stream)closeCam();document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));scrollTo(0,0);}
