@@ -71,6 +71,7 @@ button.on{border-color:var(--key);color:var(--key)}
 
 <section data-tab="link">
   <h2>ジンバルにつなぐ</h2>
+  <p class="sub">バージョン <span id="appVer"></span></p>
   <p>スマホをS1に付けて電源を入れ、「つなぐ」を押します。一覧では「S1-」か「MG10-」で始まる名前を選びます。</p>
   <div class="row"><button id="connect" class="key">つなぐ</button><button id="again" disabled>つなぎ直す</button><button id="cut" disabled>切断</button></div>
   <p id="linkMsg" class="msg" aria-live="polite"></p>
@@ -142,7 +143,9 @@ button.on{border-color:var(--key);color:var(--key)}
 <script>
 (function(){
 "use strict";
+const APP="0.6.0"; // 公開するたびに上げる
 const $=id=>document.getElementById(id);
+$("appVer").textContent=APP;
 const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e",RX="6e400002-b5a3-f393-e0a9-e50e24dcca9e",TX="6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 const hx=b=>Array.from(b,x=>x.toString(16).toUpperCase().padStart(2,"0")).join(" ");
 const el=(t,p,...k)=>{const e=Object.assign(document.createElement(t),p||{});e.append(...k);return e;};
@@ -436,7 +439,7 @@ $("activate").onclick=async()=>{try{const r=reply(44,3000);await inform(OP.write
 function raw(op){const a=+$("ra").value,v=Math.trunc(+$("rv").value||0);if(!(Number.isInteger(a)&&a>=10&&a<=53)||[45,49].includes(a)){$("recMsg").textContent="番号は10〜53です（版数を書き換える45と49は送れません）。";return;}inform(op,a,v).then(()=>$("recMsg").textContent="送りました。",e=>$("recMsg").textContent=e.message);}
 $("rget").onclick=()=>raw(OP.read);$("rset").onclick=()=>raw(OP.write);
 $("clear").onclick=()=>{recs=[];pend=[];$("log").textContent="";};
-const report=()=>"S1 コントローラー 記録\n"+navigator.userAgent+"\n"+recs.map(line).join("\n");
+const report=()=>"S1 コントローラー 記録 "+APP+"\n"+navigator.userAgent+"\n"+recs.map(line).join("\n");
 function manual(t){const m=$("manual");m.hidden=false;m.value=t;m.focus();m.select();$("recMsg").textContent="下の欄を長押しして、全選択・コピーしてください。";}
 $("copy").onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);$("recMsg").textContent="コピーしました。";}catch(e){manual(t);}};
 $("share").onclick=async()=>{const t=report();if(!navigator.share)return manual(t);try{await navigator.share({title:"S1の記録",text:t});}catch(e){if(e.name!=="AbortError")manual(t);}};
