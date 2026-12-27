@@ -64,9 +64,14 @@ body.open{grid-template:"head" auto "stage" minmax(0,38fr) "shoot" auto "sheet" 
 .over{position:absolute;left:8px;right:8px;margin:0;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000,0 0 2px #000}
 #top{top:6px;font:600 .8rem var(--mono);display:flex;justify-content:space-between;gap:8px;text-align:left}
 #rec{color:#fff;background:#b3261e;border-radius:6px;padding:0 8px}
-#alert{top:32px;background:#4d3812e6;color:#ffd595;border-radius:8px;padding:4px 10px;font-size:.9rem;text-shadow:none}
+#alert{top:32px;right:100px;background:#4d3812e6;color:#ffd595;border-radius:8px;padding:4px 10px;font-size:.9rem;text-shadow:none}
 #faceMsg{bottom:6px;font-size:.88rem;color:#fff}
 #cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap}
+#stage{touch-action:none;user-select:none;-webkit-user-select:none}
+#box.pick{border-color:#5fd3ff}#box.weak{border-style:dashed;opacity:.7}
+#tag{position:absolute;left:-3px;bottom:100%;background:#0b3a4c;color:#d8f4ff;font-size:.78rem;padding:0 6px;border-radius:4px;white-space:nowrap}
+#draw{position:absolute;border:2px dashed #5fd3ff;pointer-events:none}
+#unpick{position:absolute;right:8px;bottom:36px;min-height:40px;padding:4px 12px;font-size:.88rem;background:#1e2428d9}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 #flash.go{animation:fl .25s}@keyframes fl{0%{opacity:.8}100%{opacity:0}}
 #shoot{grid-area:shoot;padding:6px 12px 8px;background:var(--bg);min-width:0}
@@ -88,6 +93,22 @@ body.open{grid-template:"head" auto "stage" minmax(0,38fr) "shoot" auto "sheet" 
   #shoot{overflow:auto;display:flex;flex-direction:column;justify-content:center;gap:10px}
   nav button{min-height:44px;font-size:.8rem}header{min-height:44px}
 }
+/* 全画面: 映像を画面いっぱいにし、撮影の操作だけを重ねる */
+#fullBtn{position:absolute;right:8px;top:34px;min-height:40px;padding:4px 12px;font-size:.88rem;background:#1e2428d9}
+body.full{display:block;padding:0}
+body.full>header,body.full>nav,body.full>main{display:none}
+body.full #stage{position:fixed;inset:0}
+body.full #shoot{position:fixed;left:0;right:0;bottom:0;display:block;background:linear-gradient(#0000,#000a);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
+body.full #zrow{display:flex}
+body.full #shoot button:not(#shutter){background:#1e2428b3}body.full #shoot button.stop{background:#8f2a20}
+body.full #top{top:calc(6px + env(safe-area-inset-top,0px))}body.full #fullBtn{top:calc(34px + env(safe-area-inset-top,0px))}
+body.full #faceMsg{bottom:calc(150px + env(safe-area-inset-bottom,0px))}body.full #unpick{bottom:calc(230px + env(safe-area-inset-bottom,0px))}
+@media (orientation:landscape) and (max-height:560px){
+  body.full #shoot{left:auto;top:0;width:210px;display:flex;background:linear-gradient(90deg,#0000,#000a);padding:8px calc(10px + env(safe-area-inset-right,0px)) 8px 8px}
+  body.full #alert{left:90px;right:220px}body.full #zoom{display:none}body.full #zrow{justify-content:space-between}
+  body.full #srow{grid-template-columns:1fr;justify-items:center}body.full #srow>div{width:100%}
+  body.full #faceMsg{bottom:6px;right:210px}body.full #unpick{right:auto;left:8px;bottom:36px}body.full #fullBtn{right:auto;left:8px}
+}
 .item{display:grid;grid-template-columns:minmax(0,130px) minmax(0,1fr);gap:12px;border-bottom:1px solid var(--line);padding:12px 0}
 .item.big{grid-template-columns:minmax(0,1fr)}
 .item img,.item video{width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:8px;display:block}
@@ -101,10 +122,12 @@ button.on{border-color:var(--key);color:var(--key)}
 <body>
 <header><span id="dot"></span><b id="state" aria-live="polite">未接続</b><span id="hBat" class="sub"></span><button id="stop" class="stop" hidden>停止</button></header>
 <div id="stage">
-  <video id="video" playsinline muted autoplay></video><div id="box" hidden></div><div id="flash"></div>
+  <video id="video" playsinline muted autoplay></video><div id="box" hidden><span id="tag" hidden></span></div><div id="draw" hidden></div><div id="flash"></div>
   <div id="top" class="over"><span id="info"></span><span id="rec" hidden></span></div>
   <p id="alert" class="over" role="status" hidden></p>
   <button id="cam" class="key">カメラを開く</button>
+  <button id="fullBtn">全画面</button>
+  <button id="unpick" hidden>顔に戻す</button>
   <p id="faceMsg" class="over" aria-live="polite"></p>
 </div>
 <div id="shoot">
@@ -145,14 +168,16 @@ button.on{border-color:var(--key);color:var(--key)}
 </section>
 
 <section data-tab="face" hidden>
-  <h2>顔を追いかける</h2>
+  <h2>追いかけるもの</h2>
+  <p class="sub"><b>何もしない:</b> 一番大きい顔を追います。<br><b>映像をタッチ:</b> そこにあるものを追います。人・犬・猫・車など約80種類は種類を見分け、それ以外は模様で追います。<br><b>指で囲む:</b> 囲んだ大きさの枠で追います。<br><b>二本指で広げる・つまむ:</b> ズームします。</p>
+  <label class="check" for="autoZoom"><input id="autoZoom" type="checkbox">映る大きさを一定に保つ（自動ズーム）</label>
   <label for="gainV">上下の追いかけの速さ</label><select id="gainV"><option value="1">ゆっくり（1倍）</option><option value="1.5">ふつう（1.5倍）</option><option value="2">速い（2倍）</option><option value="3">とても速い（3倍）</option></select>
   <p class="sub">行き過ぎて上下に揺れるときは、1段下げてください。</p>
   <label class="check" for="flip"><input id="flip" type="checkbox">追う向きを左右逆にする</label>
   <label class="check" for="flipYF"><input id="flipYF" type="checkbox">前面カメラ: 追う向きを上下逆にする</label>
   <label class="check" for="flipYB"><input id="flipYB" type="checkbox">背面カメラ: 追う向きを上下逆にする</label>
   <p class="sub">本体の中央ボタンでも操作できます。1回で追尾の開始と停止、2回で追尾を止めて正面へ、3回で前面と背面の切り替えです。</p>
-  <p class="sub">顔検出の部品は初回だけ外部（jsDelivrとGoogle）から読み込みます。映像は送信しません。</p>
+  <p class="sub">顔や種類を見分ける部品は初回だけ外部（jsDelivrとGoogle）から読み込みます。映像は送信しません。</p>
   <h2>カメラと撮影</h2>
   <label for="facing">カメラ</label><select id="facing"><option value="environment">背面</option><option value="user">前面</option></select>
   <label for="qual">画質</label><select id="qual"><option value="720">HD 1280×720・60fps</option><option value="1080">フルHD 1920×1080・60fps</option></select>
@@ -198,7 +223,7 @@ button.on{border-color:var(--key);color:var(--key)}
 <script>
 (function(){
 "use strict";
-const APP="0.6.2"; // 公開するたびに上げる
+const APP="0.7.0"; // 公開するたびに上げる
 const $=id=>document.getElementById(id);
 $("appVer").textContent=APP;
 const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e",RX="6e400002-b5a3-f393-e0a9-e50e24dcca9e",TX="6e400003-b5a3-f393-e0a9-e50e24dcca9e";
@@ -384,7 +409,7 @@ async function link(pick,auto){
 }
 
 /* ---- スティック: 「画面の中心から外れた標的」を送り続けて動かす ---- */
-let cfg={speed:"120",invX:false,invY:false,flip:false,flipYF:true,flipYB:false,gainV:"2",qual:"720",mic:true};
+let cfg={speed:"120",invX:false,invY:false,flip:false,flipYF:true,flipYB:false,gainV:"2",qual:"720",mic:true,autoZoom:false};
 try{const o=JSON.parse(localStorage.getItem("s1-control-v2")||"{}");for(const k in cfg)if(typeof o[k]===typeof cfg[k])cfg[k]=o[k];}catch(e){}
 if(!["120","220","340"].includes(cfg.speed))cfg.speed="120";if(!["1","1.5","2","3"].includes(cfg.gainV))cfg.gainV="2";if(!["720","1080"].includes(cfg.qual))cfg.qual="720";
 for(const k in cfg){const c=$(k),b=typeof cfg[k]==="boolean";if(b)c.checked=cfg[k];else c.value=cfg[k];c.addEventListener("change",()=>{cfg[k]=b?c.checked:c.value;try{localStorage.setItem("s1-control-v2",JSON.stringify(cfg));}catch(e){}});}
@@ -428,7 +453,7 @@ async function loadDet(){
   const mk=d=>v.FaceDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:"VIDEO",minDetectionConfidence:.5});
   try{det=await mk("GPU");}catch(e){det=await mk("CPU");}
 }
-function closeCam(){if(stream)add("カメラを閉じた");camOpen++;stopRec();stopTrack();holdDir=0;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.style.transform="";$("box").hidden=true;$("info").textContent=ver();$("faceMsg").textContent="";refresh();}
+function closeCam(){if(stream)add("カメラを閉じた");camOpen++;stopRec();stopTrack();holdDir=0;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;pick=null;faceSel=null;vw0=0;$("unpick").hidden=true;video.srcObject=null;video.style.transform="";$("box").hidden=true;$("info").textContent=ver();$("faceMsg").textContent="";refresh();}
 const size=()=>cfg.qual==="1080"?[1920,1080]:[1280,720];
 const base=min=>{const [w,h]=size();return {width:{ideal:w},height:{ideal:h},frameRate:min?{min:50,ideal:60}:{ideal:60}};};
 let want=null;
@@ -444,12 +469,12 @@ async function openCam(){
     const s=await grab();
     if(id!==camOpen){s.getTracks().forEach(t=>t.stop());return;}
     stream=s;video.srcObject=s;const t=s.getVideoTracks()[0];t.addEventListener("ended",()=>{if(stream===s){closeCam();$("faceMsg").textContent="カメラが止まりました。もう一度開いてください。";}});
-    await video.play();initZoom(t);meter(id);try{localStorage.setItem("s1-cam","1");}catch(e){}
-    const g=t.getSettings?t.getSettings():{};add("カメラ "+(camFront()?"前面":"背面")+" 映像"+video.videoWidth+"x"+video.videoHeight+" 設定"+g.width+"x"+g.height+" "+g.frameRate+"fps ズーム"+(zNative?"本体 "+zMin+"〜"+zMax:"切り出し"));
+    await video.play();initZoom(t);meter(id);requestAnimationFrame(()=>tick(id));try{localStorage.setItem("s1-cam","1");}catch(e){}
+    const g=t.getSettings?t.getSettings():{};add("カメラ "+(camFront()?"前面":"背面")+" 映像"+video.videoWidth+"x"+video.videoHeight+" 設定"+g.width+"x"+g.height+" "+g.frameRate+"fps ズーム"+(zNative?"本体 "+zMin+"〜"+zMax:"切り出し")+" ピント"+focusInfo(t));
   }catch(e){if(id!==camOpen)return;if(stream)closeCam();$("faceMsg").textContent="カメラを開けませんでした: "+(e.message||e);add("カメラ: "+(e.name||"")+" "+(e.message||e));$("cam").disabled=false;refresh();return;}
   finally{if(id===camOpen){$("cam").disabled=false;refresh();}}
-  try{if(!det)$("faceMsg").textContent="顔検出を準備しています…";await loadDet();if(id!==camOpen)return;$("faceMsg").textContent="";refresh();requestAnimationFrame(()=>tick(id));}
-  catch(e){if(id===camOpen)$("faceMsg").textContent="顔検出を読み込めません。撮影はできます。";add("顔検出: "+(e.message||e));}
+  detBad=false;try{if(!det)$("faceMsg").textContent="顔検出を準備しています…";await loadDet();if(id!==camOpen)return;$("faceMsg").textContent="";refresh();}
+  catch(e){detBad=true;add("顔検出: "+(e.message||e));}
 }
 /* 実際に届いているコマ数を数えて左上に出す */
 let fps=0;const ver=()=>"v"+APP;
@@ -468,7 +493,7 @@ function initZoom(t){
   zNative=!!(c.zoom&&c.zoom.max>c.zoom.min);zMin=zNative?c.zoom.min:1;zMax=zNative?Math.min(c.zoom.max,Math.max(10,c.zoom.min*2)):5;zoom=zNative?clamp(g.zoom||1,zMin,zMax):1;zNext=null;showZoom();
 }
 function showZoom(){$("zv").textContent=zoom.toFixed(1)+"倍";$("zoom").value=Math.round(1000*Math.log(zoom/zMin)/Math.log(zMax/zMin));video.style.transform=dz()>1?"scale("+dz()+")":"";}
-function setZoom(v){if(!stream)return;zoom=clamp(v,zMin,zMax);showZoom();if(zNative){zNext=zoom;pushZoom();}}
+function setZoom(v,auto){if(!stream)return;if(!auto)keepS=0;zoom=clamp(v,zMin,zMax);showZoom();if(zNative){zNext=zoom;pushZoom();}}
 async function pushZoom(){
   if(zBusy)return;zBusy=true;const t=stream&&stream.getVideoTracks()[0];
   try{while(zNext!==null&&stream&&stream.getVideoTracks()[0]===t){const v=zNext;zNext=null;
@@ -573,26 +598,175 @@ async function give(a){
 $("saveAll").onclick=()=>give(items.filter(i=>i.kind==="photo").slice(0,30));
 function tick(id){
   if(id!==camOpen||!stream)return;requestAnimationFrame(()=>tick(id));
-  if(video.readyState<2||video.currentTime===lastV)return;const now=performance.now();if(now-lastS<70)return;lastS=now;lastV=video.currentTime;
-  let ds;try{ds=det.detectForVideo(video,now).detections;}catch(e){closeCam();$("faceMsg").textContent="顔検出が止まりました: "+e.message;return;}
-  const b=ds.map(d=>d.boundingBox).filter(Boolean).sort((a,b)=>b.width*b.height-a.width*a.height)[0],W=video.videoWidth,H=video.videoHeight,B=$("box"),z=dz();
-  const n=b&&{x:(b.originX/W-.5)*z+.5,y:(b.originY/H-.5)*z+.5,w:b.width/W*z,h:b.height/H*z}; // 画面に見えている範囲での割合
+  if(video.readyState<2||video.currentTime===lastV)return;const now=performance.now();if(now-lastS<(pick?30:70))return;lastS=now;lastV=video.currentTime;
+  const W=video.videoWidth,H=video.videoHeight,B=$("box"),z=dz();if(!W)return;
+  if(vw0!==W||vh0!==H){if(vw0&&pick)unpick("画面の向きが変わったので、選び直してください。");vw0=W;vh0=H;}
+  let f=null;const name=pick?pick.name:"顔"; // f: 映像全体での位置（割合）
+  if(pick){try{f=pickStep(now,W,H);}catch(e){add("追跡の計算: "+(e.message||e));unpick("追跡が止まりました。もう一度選んでください。");}}
+  else if(det){
+    let fs;try{fs=det.detectForVideo(video,now).detections;}catch(e){add("顔検出が止まりました: "+(e.message||e));det=null;note("顔検出が止まりました。「追尾」を押すと読み直します。");refresh();return;}
+    fs=fs.map(d=>d.boundingBox).filter(Boolean).map(b=>({x:b.originX/W,y:b.originY/H,w:b.width/W,h:b.height/H})).sort((a,b)=>b.w*b.h-a.w*a.h);faces=fs;
+    if(faceSel){const c=fs.map(b=>[b,Math.hypot((b.x+b.w/2-faceSel.x-faceSel.w/2)/faceSel.w,(b.y+b.h/2-faceSel.y-faceSel.h/2)/faceSel.h)]).sort((a,b)=>a[1]-b[1])[0];
+      if(c&&c[1]<1.5){f=c[0];faceSel={...f,t:now};}else if(now-faceSel.t>1500){faceSel=null;f=fs[0];}}
+    else f=fs[0];
+  }
+  const b=!!f,n=f&&{x:(f.x-.5)*z+.5,y:(f.y-.5)*z+.5,w:f.w*z,h:f.h*z}; // 画面に見えている範囲での割合
   if(n){const R=$("stage"),k=Math.min(R.clientWidth/W,R.clientHeight/H),ox=(R.clientWidth-W*k)/2,oy=(R.clientHeight-H*k)/2;B.hidden=false;B.style.cssText="left:"+(ox+n.x*W*k)+"px;top:"+(oy+n.y*H*k)+"px;width:"+n.w*W*k+"px;height:"+n.h*H*k+"px";}else B.hidden=true;
+  B.className=pick?"pick":"";$("tag").hidden=!pick;if(pick)$("tag").textContent=name;
+  if(n&&(tracking||pick))keepSize(Math.max(n.w*W,n.h*H)/Math.max(W,H),now);
   if(Date.now()>noteT){
-  $("faceMsg").textContent=b?(tracking?"追尾しています。":""):(tracking?"顔を見失いました。止めて待っています。":"");
+  $("faceMsg").textContent=b?(tracking?name+"を追尾しています。":pick?name+"を選んでいます。":""):(tracking||pick?name+"を見失いました。"+(pick&&!pick.label?"もう一度タッチしてください。":"止めて探しています。"):detBad&&!det?"顔検出を読み込めません。撮影とタッチ追跡はできます。":!det?"顔検出を準備しています…":"");
   const hv=$("vHv").textContent;
   if(online()&&(hv==="横"&&W<H||hv==="縦"&&W>H))$("faceMsg").textContent="S1は"+hv+"向き、映像は"+(W<H?"縦":"横")+"向きです。iPhoneの「画面縦向きのロック」を解除してください。このままだと追う向きがずれます。";
-  else if(tracking&&b&&online()&&Math.abs(pitch)>=20)$("faceMsg").textContent="上下の端（"+pitch+"度）まで動いています。顔と反対へ動いたときは「追尾」の上下逆を切り替えてください。";
+  else if(tracking&&b&&online()&&Math.abs(pitch)>=20)$("faceMsg").textContent="上下の端（"+pitch+"度）まで動いています。被写体と反対へ動いたときは「追尾」の上下逆を切り替えてください。";
   }
-  if(!tracking||flying)return;
+  if(!tracking||flying||now-lastTx<70)return;lastTx=now;
   const front=camFront();let o;
   if(n){miss=0;const w=clamp(Math.round(n.w*1000),1,1000);let x=clamp(Math.round(n.x*1000),0,1000-w);if(cfg.flip)x=1000-x-w;
     // 上下: ずれを強めて送る。顔の枠が大きいと端でつかえて弱まるので、枠を縮めて中心の位置を保つ
     const c=clamp(500+((n.y+n.h/2)*1000-500)*(+cfg.gainV)*(upDown()?-1:1),20,980),h=clamp(Math.round(Math.min(n.h*1000,2*c,2*(1000-c))),1,1000);
     o={x,y:clamp(Math.round(c-h/2),0,1000-h),w,h,front,first:tFirst,zoom};tFirst=false;}
   else{if(miss++>5)return;tFirst=true;o=LOST(front);}
-  flying=true;send(b?"顔の位置":"顔なし",()=>tracking?P.target(o):null).catch(()=>{tracking=false;refresh();}).finally(()=>flying=false);
+  flying=true;send(b?name+"の位置":name+"なし",()=>tracking?P.target(o):null).catch(()=>{tracking=false;refresh();}).finally(()=>flying=false);
 }
+
+/* ---- タッチで選ぶ追跡 ----
+   模様: 相関フィルター(64x64・輝度と色差の3枚)で毎コマ追う。種類が分かるものは、AI(EfficientDet-Lite0)が時々位置と大きさを直し、見失ったら探し直す。 */
+const Trk=(()=>{
+  const N=64,NN=N*N,LG=6,PAD=2.2,rev=new Uint8Array(N),cs=new Float32Array(N/2),sn=new Float32Array(N/2);
+  for(let i=0;i<N;i++){let x=i,y=0;for(let k=0;k<LG;k++){y=y<<1|x&1;x>>=1;}rev[i]=y;}
+  for(let i=0;i<N/2;i++){cs[i]=Math.cos(2*Math.PI*i/N);sn[i]=Math.sin(2*Math.PI*i/N);}
+  function line(re,im,o,st,sg){
+    for(let i=0;i<N;i++){const j=rev[i];if(j>i){const a=o+i*st,b=o+j*st;let t=re[a];re[a]=re[b];re[b]=t;t=im[a];im[a]=im[b];im[b]=t;}}
+    for(let L=2;L<=N;L<<=1){const h=L>>1,q=N/L;for(let i=0;i<N;i+=L)for(let k=0;k<h;k++){const c=cs[k*q],s=sg*sn[k*q],a=o+(i+k)*st,b=a+h*st,xr=re[b]*c-im[b]*s,xi=re[b]*s+im[b]*c;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;}}
+  }
+  function fft(re,im,inv){const sg=inv?1:-1;for(let y=0;y<N;y++)line(re,im,y*N,1,sg);for(let x=0;x<N;x++)line(re,im,x,N,sg);if(inv)for(let i=0;i<NN;i++){re[i]/=NN;im[i]/=NN;}}
+  const han=new Float32Array(NN),Gr=new Float32Array(NN),Gi=new Float32Array(NN);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,dx=x<N/2?x:x-N,dy=y<N/2?y:y-N;han[i]=.25*(1-Math.cos(2*Math.PI*x/(N-1)))*(1-Math.cos(2*Math.PI*y/(N-1)));Gr[i]=Math.exp(-(dx*dx+dy*dy)/8);}
+  fft(Gr,Gi,false);
+  const F=()=>[0,1,2].map(()=>[new Float32Array(NN),new Float32Array(NN)]),Z=F(),R=[new Float32Array(NN),new Float32Array(NN)];
+  let sd=[0,0,0];
+  function sample(im,cx,cy,rw,rh){ // im:{d,w,h} 画素座標
+    const {d,w,h}=im;for(let y=0;y<N;y++){const sy=clamp(cy+(y+.5-N/2)/N*rh-.5,0,h-1.001),y0=sy|0,fy=sy-y0;for(let x=0;x<N;x++){const sx=clamp(cx+(x+.5-N/2)/N*rw-.5,0,w-1.001),x0=sx|0,fx=sx-x0,a=(y0*w+x0)*4,b=a+w*4,q=(1-fx)*(1-fy),u=fx*(1-fy),v=(1-fx)*fy,t=fx*fy;
+      const r=d[a]*q+d[a+4]*u+d[b]*v+d[b+4]*t,g=d[a+1]*q+d[a+5]*u+d[b+1]*v+d[b+5]*t,l=d[a+2]*q+d[a+6]*u+d[b+2]*v+d[b+6]*t,i=y*N+x;Z[0][0][i]=.3*r+.59*g+.11*l;Z[1][0][i]=r-g;Z[2][0][i]=l-g;}}
+    for(let c=0;c<3;c++){const z=Z[c][0];let m=0,v=0;for(let i=0;i<NN;i++)m+=z[i];m/=NN;for(let i=0;i<NN;i++){const e=z[i]-m;v+=e*e;}sd[c]=Math.sqrt(v/NN);const k=1/Math.max(sd[c],c?10:6);for(let i=0;i<NN;i++)z[i]=(z[i]-m)*k*han[i];Z[c][1].fill(0);fft(z,Z[c][1],false);}
+  }
+  const make=()=>({A:F(),B:new Float32Array(NN)});
+  function learn(m,rate){const {A,B}=m,k=1-rate;for(let i=0;i<NN;i++)B[i]*=k;
+    for(let c=0;c<3;c++){const [zr,zi]=Z[c],[ar,ai]=A[c];for(let i=0;i<NN;i++){ar[i]=ar[i]*k+rate*(Gr[i]*zr[i]+Gi[i]*zi[i]);ai[i]=ai[i]*k+rate*(Gi[i]*zr[i]-Gr[i]*zi[i]);B[i]+=rate*(zr[i]*zr[i]+zi[i]*zi[i]);}}}
+  function find(m){const [rr,ri]=R;rr.fill(0);ri.fill(0);let mb=0;for(let i=0;i<NN;i++)mb+=m.B[i];const lam=mb/NN*.02+1e-6;
+    for(let c=0;c<3;c++){const [zr,zi]=Z[c],[ar,ai]=m.A[c];for(let i=0;i<NN;i++){rr[i]+=ar[i]*zr[i]-ai[i]*zi[i];ri[i]+=ar[i]*zi[i]+ai[i]*zr[i];}}
+    for(let i=0;i<NN;i++){const k=1/(m.B[i]+lam);rr[i]*=k;ri[i]*=k;}fft(rr,ri,true);
+    let p=0;for(let i=1;i<NN;i++)if(rr[i]>rr[p])p=i;const px=p%N,py=p/N|0;let s=0,q=0,n=0;
+    for(let i=0;i<NN;i++){let dx=Math.abs(i%N-px),dy=Math.abs((i/N|0)-py);dx=Math.min(dx,N-dx);dy=Math.min(dy,N-dy);if(dx<6&&dy<6)continue;s+=rr[i];q+=rr[i]*rr[i];n++;}
+    const mu=s/n,psr=(rr[p]-mu)/Math.sqrt(q/n-mu*mu+1e-9),at=(x,y)=>rr[((y+N)%N)*N+(x+N)%N],sub=(a,b,c)=>{const d=a-2*b+c;return d<0?clamp((a-c)/(2*d),-.5,.5):0;};
+    return {dx:(px<N/2?px:px-N)+sub(at(px-1,py),rr[p],at(px+1,py)),dy:(py<N/2?py:py-N)+sub(at(px,py-1),rr[p],at(px,py+1)),psr,peak:rr[p]};}
+  const span=v=>Math.max(v*PAD,28);
+  return {
+    init(im,o){const m=make();let k=0;for(const [a,b] of [[1,1],[.92,.92],[1.08,1.08],[1,.94],[.94,1]]){sample(im,o.cx,o.cy,span(o.w)*a,span(o.h)*b);if(!k)m.tex=sd.slice();learn(m,k?1/(k+1):1);k++;}return m;},
+    step(im,m,o,scales){ // oを動かして確かさ(psr)を返す
+      let best=null;for(const s of scales){sample(im,o.cx,o.cy,span(o.w*s),span(o.h*s));const f=find(m),v=f.peak*(s===1?1:.985);if(!best||v>best.v)best={...f,s,v};}
+      if(Math.max(Math.abs(best.dx),Math.abs(best.dy))>N*.2){const c={cx:o.cx+best.dx/N*span(o.w*best.s),cy:o.cy+best.dy/N*span(o.h*best.s)};sample(im,c.cx,c.cy,span(o.w*best.s),span(o.h*best.s));const f=find(m);if(f.psr>=best.psr*.9)best={...f,s:best.s,cx:c.cx,cy:c.cy};}
+      return {...best,cx:(best.cx===undefined?o.cx:best.cx)+best.dx/N*span(o.w*best.s),cy:(best.cy===undefined?o.cy:best.cy)+best.dy/N*span(o.h*best.s),w:o.w*best.s,h:o.h*best.s};},
+    train(im,m,o,rate){sample(im,o.cx,o.cy,span(o.w),span(o.h));learn(m,rate);}
+  };
+})();
+const NAMES={person:"人",bicycle:"自転車",car:"車",motorcycle:"バイク",airplane:"飛行機",bus:"バス",train:"電車",truck:"トラック",boat:"船",bird:"鳥",cat:"猫",dog:"犬",horse:"馬",sheep:"羊",cow:"牛",elephant:"象",bear:"熊",zebra:"シマウマ",giraffe:"キリン",backpack:"リュック",umbrella:"傘",handbag:"かばん",suitcase:"スーツケース",frisbee:"フリスビー",skis:"スキー",snowboard:"スノーボード","sports ball":"ボール",kite:"凧","baseball bat":"バット","baseball glove":"グローブ",skateboard:"スケートボード",surfboard:"サーフボード","tennis racket":"ラケット",bottle:"瓶・ボトル",cup:"コップ",bowl:"器",banana:"バナナ",apple:"りんご",cake:"ケーキ",chair:"椅子",couch:"ソファ","potted plant":"鉢植え",laptop:"ノートPC","cell phone":"スマホ",book:"本",clock:"時計",vase:"花瓶","teddy bear":"ぬいぐるみ","traffic light":"信号機","fire hydrant":"消火栓","stop sign":"標識","wine glass":"グラス",fork:"フォーク",knife:"ナイフ",spoon:"スプーン",sandwich:"サンドイッチ",orange:"オレンジ",broccoli:"ブロッコリー",carrot:"にんじん","hot dog":"ホットドッグ",pizza:"ピザ",donut:"ドーナツ",tv:"テレビ",mouse:"マウス",remote:"リモコン",keyboard:"キーボード",scissors:"はさみ"};
+// 背景になりがちなものは種類では選ばず、模様で追う
+const STILL=new Set(['bed','dining table','toilet','sink','refrigerator','oven','microwave','toaster','bench','couch','parking meter','tie','hair drier','toothbrush']);
+const KIN=[["car","truck","bus"],["dog","cat"],["bicycle","motorcycle"]],same=(a,b)=>a===b||KIN.some(k=>k.includes(a)&&k.includes(b));
+const OBJ=[["GPU","https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite"],["GPU","https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/resolve/main/efficientdet_lite0_float16.tflite"],["CPU","https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite"],["CPU","https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/resolve/main/efficientdet_lite0_int8.tflite"]];
+let obj=null,objWait=null,objBad=0,pick=null,faceSel=null,faces=[],detBad=false,vw0=0,vh0=0,lastTx=0,keepS=0,keepT=0,look=[],aiT=0,aiMs=0,trMs=0,statT=0;
+function loadObj(){
+  if(obj||objWait||Date.now()-objBad<20000)return objWait;
+  return objWait=(async()=>{const t0=Date.now();try{const v=await import(MP+"/vision_bundle.mjs"),fs=await v.FilesetResolver.forVisionTasks(MP+"/wasm");let er;
+    for(const [dl,u] of OBJ){try{obj=await v.ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:u,delegate:dl},runningMode:"VIDEO",scoreThreshold:.3,maxResults:12});add("種類を見分けるAIを読み込み "+dl+" "+(Date.now()-t0)+"ms");return;}catch(e){er=e;add("見分けるAI("+dl+")を読めません: "+(e.message||e));}}throw er;
+  }catch(e){objBad=Date.now();note("種類を見分けるAIを読み込めないので、模様だけで追います。");}finally{objWait=null;}})();
+}
+const small=document.createElement("canvas");let sctx=null;
+function shrink(W,H){const k=320/Math.max(W,H),w=Math.round(W*k),h=Math.round(H*k);if(small.width!==w||small.height!==h||!sctx){small.width=w;small.height=h;sctx=small.getContext("2d",{willReadFrequently:true,alpha:false});}sctx.drawImage(video,0,0,w,h);return {d:sctx.getImageData(0,0,w,h).data,w,h};}
+function seeAll(now,W,H){const t=performance.now(),a=obj.detectForVideo(video,now).detections.map(d=>({x:d.boundingBox.originX/W,y:d.boundingBox.originY/H,w:d.boundingBox.width/W,h:d.boundingBox.height/H,label:d.categories[0].categoryName,score:d.categories[0].score}));aiMs=aiMs*.7+(performance.now()-t)*.3;return a;}
+function tone(im,b){const h=new Float32Array(64),x0=clamp((b.x+b.w*.2)*im.w|0,0,im.w-1),x1=clamp((b.x+b.w*.8)*im.w|0,x0+1,im.w),y0=clamp((b.y+b.h*.15)*im.h|0,0,im.h-1),y1=clamp((b.y+b.h*.85)*im.h|0,y0+1,im.h);let n=0;for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){const i=(y*im.w+x)*4;h[(im.d[i]>>6)*16+(im.d[i+1]>>6)*4+(im.d[i+2]>>6)]++;n++;}for(let i=0;i<64;i++)h[i]/=n||1;return h;}
+const alike=(a,b)=>{let s=0;for(let i=0;i<64;i++)s+=Math.sqrt(a[i]*b[i]);return s;};
+const over=(a,b)=>{const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);if(w<=0||h<=0)return 0;return w*h/(a.w*a.h+b.w*b.h-w*h);};
+const gap=(a,b)=>Math.hypot((a.x+a.w/2-b.x-b.w/2)/Math.max(a.w,.02),(a.y+a.h/2-b.y-b.h/2)/Math.max(a.h,.02));
+const px=(b,im)=>({cx:(b.x+b.w/2)*im.w,cy:(b.y+b.h/2)*im.h,w:b.w*im.w,h:b.h*im.h}),rel=(o,im)=>({x:(o.cx-o.w/2)/im.w,y:(o.cy-o.h/2)/im.h,w:o.w/im.w,h:o.h/im.h});
+/* 種類が分かったものとして覚え直す */
+function bind(im,d,now){Object.assign(pick,{label:d.label,name:NAMES[d.label]||d.label,box:{x:d.x,y:d.y,w:d.w,h:d.h},ok:true,seen:now,lost:0});pick.m=Trk.init(im,px(pick.box,im));pick.tone=tone(im,pick.box);keepS=0;}
+function pickStep(now,W,H){
+  const t0=performance.now(),im=shrink(W,H),p=pick;let conf=0;
+  // 1) 模様で追う。見失い中は同じ場所の近くだけを見張る
+  {const o=px(p.box,im),byAI=p.label&&now-p.seen<600,r=Trk.step(im,p.m,o,byAI?[1]:[1,.95,1.05]);conf=r.psr;
+   const like=p.tone0?alike(tone(im,rel(r,im)),p.tone0):1,bad=r.peak<.2||like<.35&&r.peak<.5;look=[r.psr,r.peak,like];
+   if(!bad&&r.psr>=(p.ok?5.5:8)){const m=Math.min(im.w,im.h);r.w=clamp(r.w,8,im.w*1.1);r.h=clamp(r.h,8,im.h*1.1);const out=r.cx<-2||r.cy<-2||r.cx>im.w+2||r.cy>im.h+2;
+     if(!out){p.box=rel(r,im);if(!p.ok&&p.label===null){p.ok=true;p.lost=0;add("模様を見つけ直しました");}if(p.ok&&r.psr>7)Trk.train(im,p.m,r,.045);p.weak=0;}else p.weak=(p.weak||0)+3;}
+   else p.weak=(p.weak||0)+1;
+   if(p.ok&&p.weak>=4&&!(p.label&&now-p.seen<700))drop(now,"模様の確かさ "+r.psr.toFixed(1));}
+  trMs=trMs*.9+(performance.now()-t0)*.1;
+  // 2) AIで位置と大きさを直す・探し直す
+  if(obj&&now-aiT>Math.max(110,aiMs*3)){aiT=now;let ds=[];try{ds=seeAll(now,W,H);}catch(e){obj=null;objBad=Date.now();add("見分けるAIが止まりました: "+(e.message||e));}
+    if(p.label===null&&!p.fixed&&(p.tries=(p.tries||0)+1)<=30){const d=under(ds,p.box.x+p.box.w/2,p.box.y+p.box.h/2);if(d){bind(im,d,now);add("対象を"+pick.name+"と見分けました "+d.score.toFixed(2));}}
+    else if(p.label){let best=null;const wait=p.ok?0:(now-p.lost)/1000;
+      for(const d of ds){if(!same(d.label,p.label))continue;const i=over(d,p.box),g=gap(p.box,d),a=alike(tone(im,d),p.tone);if(p.ok?!(i>.25||g<.6):!(g<1+wait*2&&a>.6||a>.8))continue;const v=(p.ok?i*1.5+Math.max(0,1-g):Math.max(0,1-g/(2+wait*2)))+a+(d.label===p.label?.1:0);if(!best||v>best.v)best={d,v,a,g};}
+      if(best){const d=best.d,b=p.box,k=p.ok?.45:1,far=!p.ok||best.g>.3||Math.abs(Math.log(d.w*d.h/(b.w*b.h)))>.5;
+        if(!p.ok)add(p.name+"を見つけ直しました 似ている度"+best.a.toFixed(2)+" "+wait.toFixed(1)+"秒後");
+        p.box=far?{x:d.x,y:d.y,w:d.w,h:d.h}:{x:b.x+(d.x-b.x)*k,y:b.y+(d.y-b.y)*k,w:b.w+(d.w-b.w)*k,h:b.h+(d.h-b.h)*k};
+        if(far)p.m=Trk.init(im,px(p.box,im));else Trk.train(im,p.m,px(p.box,im),.08);
+        if(best.a>.7){const t=tone(im,p.box);for(let i=0;i<64;i++)p.tone[i]=p.tone[i]*.95+t[i]*.05;}
+        p.ok=true;p.weak=0;p.seen=now;p.lost=0;}
+      else if(p.ok&&now-p.seen>2500&&conf<9)drop(now,"AIで見えず、模様も弱い "+conf.toFixed(1));}
+  }
+  if(now-statT>5000){statT=now;add("追跡の状態 対象="+p.name+" "+(p.ok?"追跡中":"見失い")+" 確かさ"+conf.toFixed(1)+" 模様"+trMs.toFixed(0)+"ms AI"+(obj?aiMs.toFixed(0)+"ms":"なし")+" 映像"+fps+"fps");}
+  $("box").classList.toggle("weak",conf<7);
+  return p.ok?p.box:null;
+}
+function drop(now,why){pick.ok=false;pick.lost=now;pick.weak=0;add(pick.name+"を見失いました: "+why);}
+const under=(ds,x,y)=>ds.filter(d=>d.score>=.3&&!STILL.has(d.label)&&x>=d.x-.01&&x<=d.x+d.w+.01&&y>=d.y-.01&&y<=d.y+d.h+.01).sort((a,b)=>a.w*a.h-b.w*b.h)[0];
+function unpick(m){if(!pick&&!faceSel)return;pick=null;faceSel=null;keepS=0;$("unpick").hidden=true;$("tag").hidden=true;if(m)note(m);}
+$("unpick").onclick=()=>{unpick("顔の追跡に戻しました。");add("対象を顔に戻す");};
+/* x,yは映像全体での割合。rectは指で囲んだ枠 */
+function choose(x,y,rect){
+  if(!stream||!video.videoWidth)return;const W=video.videoWidth,H=video.videoHeight,now=performance.now();focusAt(x,y);
+  if(!rect){const f=faces.find(b=>x>=b.x-b.w*.1&&x<=b.x+b.w*1.1&&y>=b.y-b.h*.1&&y<=b.y+b.h*1.1);
+    if(!pick&&f){faceSel={...f,t:now};keepS=0;$("unpick").hidden=false;note("この顔を追います。");add("対象を選択: 顔");go2();return;}}
+  const im=shrink(W,H);let d=null;
+  if(obj){try{const ds=seeAll(now,W,H);d=rect?ds.filter(d=>!STILL.has(d.label)).map(d=>[d,over(d,rect)]).filter(a=>a[1]>.45).sort((a,b)=>b[1]-a[1]).map(a=>a[0])[0]:under(ds,x,y);}catch(e){obj=null;add("見分けるAI: "+(e.message||e));}}
+  const s=.27*Math.min(W,H)/dz(),box=rect||{x:x-s/W/2,y:y-s/H/2,w:s/W,h:s/H};
+  const p={label:null,name:"選んだもの",box,ok:true,seen:0,born:now,lost:0,weak:0,fixed:!!rect,m:null},old=pick;pick=p;faceSel=null;keepS=0;
+  if(d)bind(im,d,now);
+  else{p.m=Trk.init(im,px(box,im));p.tone0=tone(im,box);if(p.m.tex[0]<5&&p.m.tex[1]<5&&p.m.tex[2]<5){pick=old;note("模様がほとんどないので追えません。輪郭や柄のある所をタッチしてください。");return;}}
+  aiT=0;statT=now;$("unpick").hidden=false;add("対象を選択: "+pick.name+(rect?"（囲み）":"")+" 位置"+x.toFixed(2)+","+y.toFixed(2)+" 大きさ"+pick.box.w.toFixed(2)+"x"+pick.box.h.toFixed(2)+(obj?"":" AI読込前"));
+  if(!obj)loadObj();go2();
+}
+function go2(){if(tracking)return;if(online())$("track").onclick();else note((pick?pick.name:"顔")+"を選びました。S1につなぐと追いかけます。");}
+/* 映る大きさを一定に保つ */
+function keepSize(v,now){
+  if(!cfg.autoZoom||holdDir){keepS=0;return;}if(!keepS){keepS=v;keepT=now;return;}
+  const dt=Math.min(.2,(now-keepT)/1000),e=Math.log(keepS/v);keepT=now;if(Math.abs(e)<.1)return;const to=clamp(zoom*Math.exp(clamp(e,-.7,.7)*1.2*dt),zMin,zMax);if(Math.abs(to-zoom)>.001)setZoom(to,true);
+}
+/* ピント: 端末が場所の指定に対応していれば、選んだ所に合わせる。非対応なら自動のまま */
+const caps=t=>{try{return t.getCapabilities?t.getCapabilities():{};}catch(e){return {};}};
+function focusInfo(t){const c=caps(t);return c.focusMode||c.pointsOfInterest?" "+[].concat(c.focusMode||[]).join("/")+(poi()?"+場所":""):" 自動(指定不可)";}
+const poi=()=>{try{return !!navigator.mediaDevices.getSupportedConstraints().pointsOfInterest;}catch(e){return false;}};
+function focusAt(x,y){
+  const t=stream&&stream.getVideoTracks()[0],m=t&&[].concat(caps(t).focusMode||[]);if(!t||!m.length||zBusy)return;const mode=m.includes("continuous")?"continuous":m.includes("single-shot")?"single-shot":null;if(!mode)return;
+  const a={focusMode:mode};if(poi())a.pointsOfInterest=[{x:clamp(x,0,1),y:clamp(y,0,1)}];t.applyConstraints({...want,...(zNative?{zoom}:{}),advanced:[a]}).catch(e=>add("ピント: "+(e.message||e)));
+}
+/* 指の操作: タッチ=選ぶ、なぞる=囲む、二本指=ズーム */
+{const S0=$("stage"),pt=new Map();let a=null,two=0,z0=1,dead=false;
+  const at=e=>{const r=S0.getBoundingClientRect(),W=video.videoWidth,H=video.videoHeight,k=Math.min(r.width/W,r.height/H),z=dz();return {u:(e.clientX-r.left-(r.width-W*k)/2)/(W*k),v:(e.clientY-r.top-(r.height-H*k)/2)/(H*k),z};};
+  const full=q=>({x:(q.u-.5)/q.z+.5,y:(q.v-.5)/q.z+.5}),len=()=>{const [p,q]=[...pt.values()];return Math.hypot(p.x-q.x,p.y-q.y);};
+  S0.addEventListener("pointerdown",e=>{if(!stream||e.target.closest("button"))return;pt.set(e.pointerId,{x:e.clientX,y:e.clientY});try{S0.setPointerCapture(e.pointerId);}catch(_){}
+    if(pt.size===1){a={x:e.clientX,y:e.clientY,q:at(e),move:false};dead=false;}else if(pt.size===2){dead=true;$("draw").hidden=true;two=len();z0=zoom;}});
+  S0.addEventListener("pointermove",e=>{if(!pt.has(e.pointerId))return;pt.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pt.size===2&&two>10){setZoom(z0*len()/two);return;}if(dead||!a)return;if(!a.move&&Math.hypot(e.clientX-a.x,e.clientY-a.y)<16)return;a.move=true;
+    const r=S0.getBoundingClientRect(),D=$("draw");D.hidden=false;D.style.cssText="left:"+(Math.min(a.x,e.clientX)-r.left)+"px;top:"+(Math.min(a.y,e.clientY)-r.top)+"px;width:"+Math.abs(e.clientX-a.x)+"px;height:"+Math.abs(e.clientY-a.y)+"px";});
+  const end=e=>{if(!pt.delete(e.pointerId))return;$("draw").hidden=true;if(pt.size||dead||!a||e.type!=="pointerup"){if(!pt.size)a=null;return;}
+    const p=a;a=null;const q=at(e),i=o=>o.u>=0&&o.u<=1&&o.v>=0&&o.v<=1;
+    if(!p.move){if(i(p.q)){const f=full(p.q);choose(f.x,f.y);}return;}
+    const c=o=>full({...o,u:clamp(o.u,0,1),v:clamp(o.v,0,1)}),m=c(p.q),n=c(q),b={x:Math.min(m.x,n.x),y:Math.min(m.y,n.y),w:Math.abs(m.x-n.x),h:Math.abs(m.y-n.y)};
+    if(b.w*dz()<.04||b.h*dz()<.04){note("枠が小さすぎます。もう少し大きく囲んでください。");return;}choose(b.x+b.w/2,b.y+b.h/2,b);};
+  ["pointerup","pointercancel"].forEach(n=>S0.addEventListener(n,end));}
 function stopTrack(){if(!tracking)return;tracking=false;if(online())halt();refresh();}
 $("cam").onclick=openCam;$("camClose").onclick=()=>{closeCam();try{localStorage.removeItem("s1-cam");}catch(e){}};
 $("swap").onclick=()=>{const f=$("facing");f.value=f.value==="user"?"environment":"user";f.onchange();};
@@ -605,11 +779,11 @@ $("track").onclick=async()=>{
   if(starting||caliT)return;
   if(!online()){note("S1につながっていません。「接続」からつないでください。");add("追尾できない: 未接続");return;}
   starting=true;
-  try{if(!stream){add("追尾のためカメラを開く");await openCam();}else if(!det){note("顔検出を読み込んでいます…");await loadDet();const id=camOpen;requestAnimationFrame(()=>tick(id));}}
+  try{if(!stream){add("追尾のためカメラを開く");await openCam();}else if(!det&&!pick){note("顔検出を読み込んでいます…");await loadDet();refresh();}}
   catch(e){note("顔検出を読み込めないので、追尾できません。通信を確かめてください。");add("追尾できない: "+(e.message||e));}
   starting=false;
-  if(!stream||!det||!online()||tracking){if(!tracking)add("追尾できない: カメラ"+(stream?"あり":"なし")+" 顔検出"+(det?"あり":"なし")+" 接続"+(online()?"あり":"なし"));return;}
-  if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 上下の速さ="+cfg.gainV+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();
+  if(!stream||!det&&!pick||!online()||tracking){if(!tracking)add("追尾できない: カメラ"+(stream?"あり":"なし")+" 顔検出"+(det?"あり":"なし")+" 接続"+(online()?"あり":"なし"));return;}
+  if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 対象="+(pick?pick.name:"顔")+" "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 上下の速さ="+cfg.gainV+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();
 };
 
 /* 水平の自動校正: 設定番号80へ命令(op=3)、値0。返事はビット0-2=状態(0実行中 1成功 2・3失敗)、ビット3-6=進み(×10%) */
@@ -643,7 +817,7 @@ async function centerKey(n){
 }
 
 /* ---- 画面 ---- */
-function go(n){if(n!=="drive")release();tab=n;document.body.classList.toggle("open",!!n);$("sheet").hidden=!n;document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));$("sheet").scrollTop=0;if(n==="roll")roll();}
+function go(n){if(n&&document.body.classList.contains("full"))full(false);if(n!=="drive")release();tab=n;document.body.classList.toggle("open",!!n);$("sheet").hidden=!n;document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));$("sheet").scrollTop=0;if(n==="roll")roll();}
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(tab===b.dataset.go?"":b.dataset.go));
 document.querySelectorAll("[data-inform]").forEach(b=>b.onclick=()=>{const [a,v]=b.dataset.inform.split(",").map(Number);inform(OP.write,a,v).catch(e=>add(e.message));});
 $("connect").onclick=()=>link(true);$("again").onclick=()=>link(false);recall();
@@ -660,7 +834,11 @@ if(!navigator.bluetooth){
   $("linkMsg").textContent="このブラウザではBluetoothが使えません。iPhoneではBluefyかコネクトブラウザで開いてください。";
   let n=0;const t=setInterval(()=>{if(navigator.bluetooth){clearInterval(t);$("linkMsg").textContent="";}else if(++n>=40)clearInterval(t);},250);
 }
-window.__s1={ready:()=>!!(det&&stream&&online()),P,feed,crc,reset(){posN=angN=0;}};
+window.__s1={get look(){return look;},get pick(){return pick;},get ms(){return [trMs,aiMs];},loadObj,ready:()=>!!(det&&stream&&online()),P,feed,crc,reset(){posN=angN=0;}};
+function full(on){document.body.classList.toggle("full",on);$("fullBtn").textContent=on?"戻す":"全画面";if(on)release();
+  const R=document.documentElement;try{if(on&&R.requestFullscreen)R.requestFullscreen().catch(()=>{});else if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(e){}}
+$("fullBtn").onclick=()=>full(!document.body.classList.contains("full"));
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)full(false);});
 $("info").textContent=ver();setMode("photo");draw();refresh();go("link");roll();
 try{if(localStorage.getItem("s1-cam")==="1")openCam();}catch(e){}
 })();
