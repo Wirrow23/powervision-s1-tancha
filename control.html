@@ -207,14 +207,14 @@ function add(m,b,beat){
 }
 
 /* ---- 受信 ---- */
-const wait=new Map();
+const wait=new Map();let pitch=0;
 function handle(f){
   const d=new DataView(f.buffer),ty=f[3];
   if(ty===15&&f.length>=28){
     const s=d.getUint32(18,true),e=d.getUint32(22,true),bit=n=>s>>>n&1,b2=n=>e>>>n&1;
     $("vBat").textContent=f[10]+"%";$("vHv").textContent=b2(0)?"縦":"横";
-    for(const [i,o] of [["vYaw",12],["vPitch",14],["vRoll",16]])$(i).textContent=(d.getInt16(o,true)/100).toFixed(1)+"°";
-    const w=[];
+    for(const [i,o] of [["vYaw",12],["vPitch",14],["vRoll",16]])$(i).textContent=d.getInt16(o,true)+"°";
+    pitch=d.getInt16(14,true);const w=[];
     if(bit(4))w.push("スマホが付いていません");if(b2(2))w.push("バランスが合っていません");if(b2(1))w.push("引っかかっています");
     if(bit(28))w.push("待機中です。本体のボタンで起こしてください");
     if(bit(9)||bit(10)||bit(11))w.push("可動範囲の端です");if(bit(12)||bit(13)||bit(14)||bit(15)||bit(16)||bit(17))w.push("モーター系の異常が出ています");
@@ -379,6 +379,7 @@ function tick(id){
   $("faceMsg").textContent=b?(tracking?"追尾しています。":"顔が見つかりました。"):(tracking?"顔を見失いました。止めて待っています。":"顔を探しています。");
   const hv=$("vHv").textContent;
   if(online()&&(hv==="横"&&W<H||hv==="縦"&&W>H))$("faceMsg").textContent="S1は"+hv+"向き、映像は"+(W<H?"縦":"横")+"向きです。iPhoneの「画面縦向きのロック」を解除してください。このままだと追う向きがずれます。";
+  else if(tracking&&b&&online()&&Math.abs(pitch)>=20)$("faceMsg").textContent="上下の端（"+pitch+"度）まで動いています。顔と反対へ動いたときは「追う向きを上下逆にする」を切り替えてください。";
   if(!tracking||flying)return;
   const front=camFront();let o;
   if(b){miss=0;const w=clamp(Math.round(b.width/W*1000),1,1000),h=clamp(Math.round(b.height/H*1000),1,1000);let x=clamp(Math.round(b.originX/W*1000),0,1000-w);if(cfg.flip)x=1000-x-w;
@@ -390,7 +391,7 @@ function tick(id){
 function stopTrack(){if(!tracking)return;tracking=false;if(online())halt();refresh();}
 $("cam").onclick=()=>stream?closeCam():openCam();
 $("facing").onchange=async()=>{if(!stream)return;const was=tracking;closeCam();await openCam();if(was&&stream&&det&&online())$("track").onclick();};
-$("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;refresh();}};
+$("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 上下逆="+(cfg.flipY?"入":"切")+" 強さ="+cfg.gainY+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();}};
 
 /* ---- 画面 ---- */
 function go(n){if(n!=="drive")release();if(n!=="face"&&stream)closeCam();document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));scrollTo(0,0);}
