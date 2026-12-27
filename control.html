@@ -96,7 +96,7 @@ button.on{border-color:var(--key);color:var(--key)}
   <div class="two"><div><label for="yaw">左右の角度（±60）</label><input id="yaw" type="number" min="-60" max="60" value="0"></div><div><label for="pitch">上下の角度（±25）</label><input id="pitch" type="number" min="-25" max="25" value="0"></div></div>
   <div class="row"><button id="angle" class="run">この角度へ</button><button id="front" class="run">0度へ戻す</button><button id="angleEnd" class="run">角度操作を終わる</button></div>
   <div class="cells"><div><small>左右</small><b id="vYaw">—</b></div><div><small>上下</small><b id="vPitch">—</b></div><div><small>傾き</small><b id="vRoll">—</b></div></div>
-  <p class="sub">本体から届いた角度です（0.01度単位と推定）。</p>
+  <p class="sub">本体から届いた角度です（1度単位）。</p>
 </section>
 
 <section data-tab="face" hidden>
@@ -109,6 +109,7 @@ button.on{border-color:var(--key);color:var(--key)}
   <label class="check" for="flipYF"><input id="flipYF" type="checkbox">前面カメラ: 追う向きを上下逆にする</label>
   <label class="check" for="flipYB"><input id="flipYB" type="checkbox">背面カメラ: 追う向きを上下逆にする</label>
   <label for="gainY">上下の追いかけの強さ</label><select id="gainY"><option value="1">ふつう</option><option value="2">強い（2倍）</option><option value="3">とても強い（3倍）</option></select>
+  <p class="sub">本体の中央ボタンでも操作できます。1回で追尾の開始と停止、2回で追尾を止めて正面へ、3回で前面と背面の切り替えです。</p>
   <p class="sub">顔検出の部品は初回だけ外部（jsDelivrとGoogle）から読み込みます。映像は送信しません。</p>
 </section>
 
@@ -117,6 +118,10 @@ button.on{border-color:var(--key);color:var(--key)}
   <p class="sub">本体に保存される設定です。つなぐと今の値を読み込みます。</p>
   <div id="sets"></div>
   <p id="setMsg" class="msg" aria-live="polite"></p>
+  <h2>水平の自動校正</h2>
+  <p class="sub">純正アプリの「ジンバル自動校正」と同じ命令です。S1を水平で動かない台に置いて始めます。終わるまで触らないでください。校正は本体が行い、取り消しはできません。</p>
+  <div class="row"><button id="cali" class="run">自動校正をする</button><button id="caliNo" hidden>やめる</button></div>
+  <p id="caliMsg" class="msg" aria-live="polite"></p>
 </section>
 
 <section data-tab="log" hidden>
@@ -186,7 +191,7 @@ const SETS=[
   {a:16,n:"左右を反転",o:["切","入"]},
   {a:17,n:"上下を反転",o:["切","入"]}
 ];
-const ADDR={12:"設定一式",19:"水平の微調整",34:"画面状態",35:"ボタン",36:"ボタンの機能",43:"角度操作",44:"有効化",51:"縦横切替",53:"デモ"};
+const ADDR={12:"設定一式",19:"水平の微調整",34:"画面状態",35:"ボタン",36:"ボタンの機能",43:"角度操作",44:"有効化",51:"縦横切替",53:"デモ",80:"自動校正"};
 SETS.forEach(s=>ADDR[s.a]=s.n);
 const KEYS=[["上",0,2],["下",2,2],["左",4,2],["右",6,2],["ズーム－",8,2],["ズーム＋",10,2],["撮影",12,4],["機能",16,4],["中央",20,4]];
 const S={};let level=0;
@@ -226,8 +231,9 @@ function handle(f){
   if(ty===10&&f.length>=13){
     const a=f[6],v=d.getInt32(7,true),u=v>>>0;let t="受信 "+(ADDR[a]||"番号"+a);
     if(a===12){put(11,u&31);put(13,u>>>5&1);put(14,u>>>6&127);put(15,u>>>13&255);put(42,u>>>21&1);put(16,u>>>22&1);put(17,u>>>23&1);}
-    else if(a===35){const k=KEYS.filter(k=>u>>>k[1]&(1<<k[2])-1).map(k=>k[0]+(u>>>k[1]&(1<<k[2])-1));t+=" ["+(k.join(" ")||"離す")+"]";}
+    else if(a===35){const k=KEYS.filter(k=>u>>>k[1]&(1<<k[2])-1).map(k=>k[0]+(u>>>k[1]&(1<<k[2])-1));t+=" ["+(k.join(" ")||"離す")+"]";setTimeout(centerKey,0,u>>>20&15);}
     else if(a===44){$("vAct").textContent=v===1?"済み":"まだ";$("actBox").hidden=v===1;}
+    else if(a===80){caliGot(u&7,u>>>3&15);t+=" 状態"+(u&7)+" 進み"+(u>>>3&15)*10+"%";}
     else if(a===19){level=v;lv.value=v/10;}
     else {put(a,v);t+=" = "+v;}
     add(t,f);const w=wait.get(a);if(w){wait.delete(a);w(v);}return;
@@ -248,13 +254,14 @@ function send(name,make,beat){return q(async()=>{
   add("送信 "+name,b,beat);
   await limit(p.writeWithoutResponse!==false&&rx.writeValueWithoutResponse?rx.writeValueWithoutResponse(b):rx.writeValueWithResponse?rx.writeValueWithResponse(b):rx.writeValue(b),4000,"送信");
 });}
-const inform=(op,a,v)=>send((op===OP.read?"読む ":"書く ")+(ADDR[a]||"番号"+a)+(op===OP.read?"":" = "+v),P.inform(op,a,v));
+const inform=(op,a,v)=>send((op===OP.read?"読む ":op===OP.cmd?"命令 ":"書く ")+(ADDR[a]||"番号"+a)+(op===OP.read?"":" = "+v),P.inform(op,a,v));
 async function setInform(a,v,n){try{const r=reply(a,1500);await inform(OP.write,a,v);const g=await r;$("setMsg").textContent=g===null?n+"を送りました（本体の返事なし）":n+"を変更しました";}catch(e){$("setMsg").textContent="変更できませんでした: "+e.message;}}
 function status(t,c){$("state").textContent=t;$("dot").className=c||"";}
+let caliAsk=false,caliT=0;
 function refresh(){
-  const on=online();$("connect").disabled=busy;$("again").disabled=busy||!dev||on;$("cut").disabled=!on;$("stop").hidden=!on;
-  document.querySelectorAll(".run,#activate").forEach(b=>b.disabled=!on);Object.values(S).concat(lv).forEach(c=>c.disabled=!on);
-  $("pad").classList.toggle("off",!on);$("track").disabled=!on||!det||!stream;$("track").textContent=tracking?"追尾を止める":"追尾を始める";$("track").className=tracking?"stop":"";
+  const on=online(),free=on&&!caliT;$("connect").disabled=busy;$("again").disabled=busy||!dev||on;$("cut").disabled=!on;$("stop").hidden=!on;
+  document.querySelectorAll(".run,#activate").forEach(b=>b.disabled=!free);Object.values(S).concat(lv).forEach(c=>c.disabled=!free);
+  $("pad").classList.toggle("off",!free);$("track").disabled=!free||!det||!stream;$("track").textContent=tracking?"追尾を止める":"追尾を始める";$("track").className=tracking?"stop":"";
 }
 function onRx(e){const v=e.target.value;if(v)feed(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)).forEach(handle);}
 // S1は接続の直後に切ってくることがある。少し待ってつなぎ直すと通るので、3回まで自動でやり直す。
@@ -267,7 +274,7 @@ function again(){
   $("cut").disabled=false;
   retryT=setTimeout(()=>{if(!userCut&&!online())link(false,true);},1200);return true;
 }
-function onCut(){const early=upAt&&Date.now()-upAt<EARLY;upAt=0;clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;add("切断されました");status("未接続");refresh();if(early&&!busy)again();}
+function onCut(){if(caliT||caliAsk)caliEnd(caliT?"接続が切れたため、校正の結果が分かりません。":"");const early=upAt&&Date.now()-upAt<EARLY;upAt=0;clearInterval(beatT);beatT=0;rx=null;buf=[];held=null;clearInterval(loop);tracking=false;angling=false;st={x:0,y:0};draw();$("alert").hidden=true;for(const i of ["vBat","vHv","vAct","vYaw","vPitch","vRoll"])$(i).textContent="—";$("actBox").hidden=true;add("切断されました");status("未接続");refresh();if(early&&!busy)again();}
 async function recall(){
   if(dev||!navigator.bluetooth||!navigator.bluetooth.getDevices)return false;
   try{
@@ -330,7 +337,7 @@ function pump(){if(flying||held===null)return;flying=true;
 function halt(n){for(let i=0;i<(n||3);i++)send("止める",()=>P.target(LOST(false))).catch(()=>{});}
 function release(){const was=held!==null;held=null;clearInterval(loop);loop=0;st={x:0,y:0};first=true;draw();if(was&&online())halt();}
 const pad=$("pad");
-pad.addEventListener("pointerdown",e=>{if(!online()||held!==null)return;e.preventDefault();stopTrack();held=e.pointerId;try{pad.setPointerCapture(held);}catch(_){}move(e);pump();loop=setInterval(pump,80);});
+pad.addEventListener("pointerdown",e=>{if(!online()||caliT||held!==null)return;e.preventDefault();stopTrack();held=e.pointerId;try{pad.setPointerCapture(held);}catch(_){}move(e);pump();loop=setInterval(pump,80);});
 pad.addEventListener("pointermove",e=>{if(e.pointerId===held)move(e);});
 ["pointerup","pointercancel","lostpointercapture"].forEach(n=>pad.addEventListener(n,e=>{if(e.pointerId===held)release();}));
 function stopAll(){release();stopTrack();if(angling)endAngle();if(online())halt();}
@@ -394,6 +401,30 @@ function stopTrack(){if(!tracking)return;tracking=false;if(online())halt();refre
 $("cam").onclick=()=>stream?closeCam():openCam();
 $("facing").onchange=async()=>{if(!stream)return;const was=tracking;closeCam();await openCam();if(was&&stream&&det&&online())$("track").onclick();};
 $("track").onclick=()=>{if(tracking)stopTrack();else{if(angling)endAngle();tracking=true;tFirst=true;miss=0;add("追尾開始 "+(camFront()?"前面":"背面")+" 上下逆="+(upDown()?"入":"切")+" 強さ="+cfg.gainY+" 本体の上下反転="+(S[17]?S[17].value:"?"));refresh();}};
+
+/* 水平の自動校正: 設定番号80へ命令(op=3)、値0。返事はビット0-2=状態(0実行中 1成功 2・3失敗)、ビット3-6=進み(×10%) */
+function caliEnd(m){clearTimeout(caliT);caliT=0;caliAsk=false;$("cali").textContent="自動校正をする";$("caliNo").hidden=true;$("caliMsg").textContent=m;refresh();}
+function caliWait(){clearTimeout(caliT);caliT=setTimeout(()=>caliEnd("S1から返事がないため、結果が分かりません。S1の動きが止まってから確かめてください。"),10000);refresh();}
+function caliGot(st,pr){if(!caliT)return;if(st===0){$("caliMsg").textContent="校正中です。触らないでください。 "+pr*10+"%";caliWait();}else caliEnd(st===1?"校正できました。":"校正に失敗しました。水平で動かない台に置いて、やり直してください。");}
+$("caliNo").onclick=()=>caliEnd("");
+$("cali").onclick=async()=>{
+  if(caliT||!online())return;
+  if(!caliAsk){caliAsk=true;$("cali").textContent="台に置いた。始める";$("caliNo").hidden=false;$("caliMsg").textContent="S1を水平な台に置き、手を離してから押してください。";return;}
+  $("caliNo").hidden=true;$("caliMsg").textContent="校正を始めます。触らないでください。";stopAll();caliWait();
+  try{await inform(OP.cmd,80,0);}catch(e){caliEnd("命令を送れませんでした: "+e.message);}
+};
+
+/* 本体の中央ボタン（公式アプリと同じ割り当て）: 1回=追尾の開始・停止、2回=追尾を止める（正面へ戻すのは本体）、3回=カメラ切り替え */
+let ckT=0;
+async function centerKey(n){
+  if(n<1||n>3||caliT||document.hidden||!online()||Date.now()-ckT<400)return;ckT=Date.now();
+  if(n===2){stopTrack();return;}
+  if($("cam").disabled)return;
+  if(n===3){const f=$("facing");f.value=f.value==="user"?"environment":"user";add("中央ボタン3回: "+(f.value==="user"?"前面":"背面")+"カメラ");await f.onchange();return;}
+  if(tracking){stopTrack();return;}
+  if(!stream){go("face");await openCam();}
+  if(stream&&det&&online()&&!tracking&&!$("track").disabled)$("track").onclick();
+}
 
 /* ---- 画面 ---- */
 function go(n){if(n!=="drive")release();if(n!=="face"&&stream)closeCam();document.querySelectorAll("[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-selected",b.dataset.go===n));scrollTo(0,0);}
